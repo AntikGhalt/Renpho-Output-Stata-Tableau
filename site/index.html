@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Weight and body composition</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Weight and body composition</h1>
+    <p id="updated" class="sub">Loading measurements…</p>
+  </header>
+  <section class="tiles" id="tiles" aria-label="Last 12 months compared with the 12 before"></section>
+
+  <div class="filters" id="range" role="group" aria-label="Period shown"></div>
+
+  <section class="card">
+    <h2>Weight over time</h2>
+    <p class="sub">Choose the measures to show. Values in kg.</p>
+    <div class="legend" id="measures" role="group" aria-label="Measures"></div>
+    <div class="chart" id="weight"></div>
+  </section>
+
+  <section class="card">
+    <h2>Bulk and cut periods</h2>
+    <p class="sub">Bar height is the average change per month. The number is the total change in kg.</p>
+    <div class="chart" id="periods"></div>
+  </section>
+
+  <div class="pair">
+    <section class="card">
+      <h2>Body fat</h2>
+      <p class="sub">Monthly average, % of weight</p>
+      <div class="chart" id="fat"></div>
+    </section>
+    <section class="card">
+      <h2>Muscle mass</h2>
+      <p class="sub">Monthly average, kg</p>
+      <div class="chart" id="muscle"></div>
+    </section>
+  </div>
+  <p class="note">Read these two charts with care. In this data the scale gives nearly the same fat and muscle value every time the weight is the same, so they mostly repeat the weight chart. They do not show whether a change came from fat or muscle.</p>
+
+  <section class="card">
+    <h2>Last 12 months against the 12 before</h2>
+    <p class="sub">Month mean, kg. This chart always shows the latest two years.</p>
+    <div class="legend" id="yearkey"></div>
+    <div class="chart" id="years"></div>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Monthly table</summary>
+      <div class="scroll"><table id="table"></table></div>
+    </details>
+    <details>
+      <summary>How the measures are calculated</summary>
+      <dl id="help"></dl>
+    </details>
+  </section>
+</main>
+<div id="tip" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

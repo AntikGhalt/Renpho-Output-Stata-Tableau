@@ -1,0 +1,67 @@
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pipeline import fetch, load, measures as m, update
+
+HERE = Path(__file__).parent
+
+
+@pytest.fixture
+def then():
+    """The data Stata had on 28 May 2026."""
+    renpho = load.read_renpho()
+    return m.combine(renpho[renpho["datetime"] < "2026-05-29"], load.read_fit())
+
+
+@pytest.fixture
+def stata():
+    return pd.read_csv(HERE / "stata_2026-05-28_months.csv", parse_dates=["month"])
+
+
+def test_months_match_stata(then, stata):
+    ours = m.monthly(then)
+    assert list(ours["month"]) == list(stata["month"])
+    for col in ("mean", "min", "max"):
+        assert np.allclose(ours[col], stata[col], atol=0.001), col
+
+
+def test_bulk_cut_matches_stata(then, stata):
+    ours = m.bulk_cut(m.monthly(then))
+    ref = stata.groupby("period").first()
+    assert np.allclose(ours["change"], ref["change"], atol=0.001)
+    assert list(ours["months"]) == list(ref["months"])
+
+
+def test_year_windows_match_tableau(then):
+    now, before = m.year_windows(m.monthly(then), then)
+    assert (round(now["mean"].mean(), 2), now["max"].max(), now["min"].min()) == (83.51, 85.65, 81.70)
+    assert round(before["mean"].mean(), 2) == 82.49
+
+
+def record(when, weight, tz="Europe/Rome"):
+    return {"timeStamp": int(pd.Timestamp(when, tz=tz).timestamp()), "weight": weight, "bodyfat": 17.0, "sinew": 0}
+
+
+def test_download_adds_only_new_weighins():
+    old = load.read_renpho()
+    last = old.iloc[-1]
+    new = fetch.to_frame([
+        record(last["datetime"], last["weight_kg"]),                            # known
+        record(last["datetime"] + pd.Timedelta(hours=1), last["weight_kg"]),    # known, other time zone
+        record(last["datetime"] + pd.Timedelta(minutes=5), 88.0),               # new
+    ])
+    both, added = load.merge_new(old, new)
+    assert added == 1 and len(both) == len(old) + 1
+    assert both.iloc[-1]["weight_kg"] == 88.0
+    assert np.isnan(both.iloc[-1]["muscle_kg"])
+
+
+def test_someone_elses_weight_stops_the_update():
+    old = load.read_renpho()
+    new = fetch.to_frame([record("2027-01-05 08:00", 55.0)])
+    both, added = load.merge_new(old, new)
+    with pytest.raises(SystemExit):
+        update.check(old, both, added)

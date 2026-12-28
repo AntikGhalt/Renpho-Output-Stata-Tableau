@@ -1,0 +1,59 @@
+name: Update measurements
+
+on:
+  schedule:
+    - cron: "17 3 * * *"      # every night, 04:17 or 05:17 in Italy
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["data/inbox/*.csv"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-measurements
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Add exports from data/inbox
+        run: |
+          shopt -s nullglob
+          files=(data/inbox/*.csv)
+          if [ ${#files[@]} -gt 0 ]; then
+            python -m pipeline.update --import "${files[@]}"
+            rm -- "${files[@]}"
+          fi
+
+      - name: Download from Renpho
+        if: github.event_name != 'push'
+        env:
+          RENPHO_EMAIL: ${{ secrets.RENPHO_EMAIL }}
+          RENPHO_PASSWORD: ${{ secrets.RENPHO_PASSWORD }}
+        run: |
+          if [ -z "$RENPHO_EMAIL" ] || [ -z "$RENPHO_PASSWORD" ]; then
+            echo "::notice::RENPHO_EMAIL and RENPHO_PASSWORD are not set, so nothing was downloaded."
+            exit 0
+          fi
+          python -m pipeline.update --fetch
+
+      - name: Save
+        if: success()
+        run: |
+          git add -A data site/data.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update measurements"
+          git pull --rebase
+          git push

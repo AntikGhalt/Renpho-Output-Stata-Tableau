@@ -1,9 +1,44 @@
-# Renpho-Output-Stata-Tableau
-This is one of my first projects, completed in 2022.
+# Renpho measurements
 
-The first part prepares the code for merging different data sources
+Weight and body composition from a Renpho scale since 2021, with Google Fit
+weights from 2014 to 2021 before it. A nightly job downloads new weigh-ins,
+calculates the measures and updates the website.
 
-The second part modifies the variables to extract information from raw data
+The first version (2022) used Stata, Excel and
+[Tableau](https://public.tableau.com/views/Renphodata/Story). The Stata code is
+still in this repository's history.
 
-The third part prepares data for the Tableau exportation
-    Then data are readable with that Tableau Dashboard: https://public.tableau.com/views/Renphodata/Story?:language=it-IT&:sid=&:display_count=n&:origin=viz_share_link
+| Where | What |
+|---|---|
+| `data/renpho.csv` | One row per weigh-in |
+| `data/google_fit.csv` | Lowest weight per day before the scale |
+| `data/inbox/` | Drop an app export here to add it by hand |
+| `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
+| `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
+| `site/` | The website, published by Vercel |
+| `.github/workflows/update.yml` | The nightly job |
+
+## Settings
+
+The job needs two repository secrets, under Settings > Secrets and variables >
+Actions: `RENPHO_EMAIL` and `RENPHO_PASSWORD`.
+
+## Run it on a computer
+
+```
+pip install -r requirements.txt pytest
+python -m pipeline.update                   # rebuild site/data.json
+python -m pipeline.update --import file.csv # add an app export
+python -m pytest
+python -m http.server -d site               # open http://localhost:8000
+```
+
+## Differences from the Stata code
+
+Tests compare the results with Stata's output of 28 May 2026. The month, week
+and day values and the bulk and cut periods are the same. Two things changed:
+
+- **8-week mean:** Stata sorted the rows inside each block in random order, so
+  blocks could start on the wrong day. Blocks are now always eight weeks.
+- **Ties:** when two days share a week's lowest weight, the later day is used.
+  Stata picked one at random.
