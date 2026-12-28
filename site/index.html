@@ -26,14 +26,10 @@
 
   <section class="card period" aria-label="Period shown">
     <div class="head">
-      <div>
-        <p class="range" id="rangetext" aria-live="polite"></p>
-        <p class="sub" id="rangesub"></p>
-      </div>
+      <p class="range"><span id="rangetext" aria-live="polite"></span> <span class="sub" id="rangesub"></span></p>
       <div class="picks" id="picks" role="group" aria-label="Quick periods"></div>
     </div>
     <div id="slider"></div>
-    <p class="sub">Bars show how many times you weighed in each month. Drag the handles, or drag the selection to move it. The period applies to the chart above, to bulk and cut, and to body fat and muscle.</p>
   </section>
 
   <section class="card">
@@ -91,6 +87,7 @@
           <label>Compare with <select id="bodybase"></select></label>
           <label>Shape <select id="bodyscale"><option value="2">Changes doubled</option><option value="1">Real proportions</option></select></label>
         </div>
+        <div class="segmented" id="bodyturn" role="group" aria-label="Side of the body"></div>
         <div id="figure"></div>
         <div class="legend" id="bodykey"></div>
         <p class="detail" id="bodydetail" aria-live="polite"></p>
@@ -143,7 +140,7 @@
         <h3>7. Tape measurements</h3>
         <p>Sessions on the same day count as one, and the last value of each site is kept. Shoulder values below 80 cm are treated as the width across the shoulders and larger ones as the circumference, so the two are not compared. In a review of nine studies, the smallest waist change that one person can detect ranged from 0.7 to 9.2 cm (<a href="https://core-cms.cambridgecore.org/core/services/aop-cambridge-core/content/view/A92F39494EFCF5CE236AE42B9B229302/S1368980012002741a.pdf/measurement-error-of-waist-circumference-gaps-in-knowledge.pdf">review</a>). Differences of a few centimetres between two sessions are uncertain.</p>
         <h3>8. Whole body figure</h3>
-        <p>The figure is a drawing, not a scan. Height is fixed at 1.78 m. The width at each site is calculated from its circumference, assuming an oval section for the trunk and thighs and a round one for neck, arms and calves. Head, hands, feet and the bones of the shoulders do not change. With "Changes doubled", each site's distance from its average over all sessions is multiplied by two, so that differences are visible.</p>
+        <p>The figure is a general 3D body model from the open project MakeHuman (CC0 licence), not a scan. Its height is set to 1.78 m. For each session the model is reshaped until a tape around each site has the measured length. Everything else, such as face, posture, shoulders and the exact place of fat or muscle, belongs to the model and is not measured. The starting model is the one whose proportions were closest to the tape values. With "Changes doubled", each site's distance from its average over all sessions is multiplied by two, so that differences are visible.</p>
       </div>
     </details>
   </section>

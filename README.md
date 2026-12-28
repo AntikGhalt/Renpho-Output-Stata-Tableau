@@ -16,6 +16,7 @@ still in this repository's history.
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
 | `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
 | `site/` | The website, published by Vercel |
+| `tools/build_body.py` | Makes the 3D body (`site/body.bin`) from MakeHuman assets (CC0). Not part of the weekly update |
 | `.github/workflows/update.yml` | The weekly job. Run it at any time from the Actions tab |
 
 ## Settings

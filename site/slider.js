@@ -10,7 +10,7 @@ export function makeSlider(data, onChange) {
   const PICKS = [["1 year", () => last - 11], ["2 years", () => last - 23], ["Since 2021", () => scale], ["All", () => first]];
   let from = scale, to = last, parts, waiting = false;
 
-  const H = 126, TOP = 24, BASE = 98, PAD = 12;
+  const H = 94, TOP = 18, BASE = 76, PAD = 12;
   const x = i => PAD + (i - first) / (last + 1 - first) * (parts.W - 2 * PAD);
   const at = e => { const b = parts.svg.getBoundingClientRect(); return first + (e.clientX - b.left - PAD) / (b.width - 2 * PAD) * (last + 1 - first); };
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -40,7 +40,7 @@ export function makeSlider(data, onChange) {
   function handle(name, get, put) {
     const g = s("g", { class: "handle", tabindex: 0, role: "slider", "aria-label": name, "aria-valuemin": first, "aria-valuemax": last },
       s("rect", { x: -20, y: TOP - 4, width: 40, height: BASE - TOP + 8, fill: "transparent" }),
-      s("rect", { class: "grip", x: -6, y: TOP + 14, width: 12, height: BASE - TOP - 28, rx: 6, fill: "var(--surface)", stroke: "var(--s1)", "stroke-width": 2 }),
+      s("rect", { class: "grip", x: -6, y: TOP + 9, width: 12, height: BASE - TOP - 18, rx: 6, fill: "var(--surface)", stroke: "var(--s1)", "stroke-width": 2 }),
       s("path", { d: `M-1.5,${(TOP + BASE) / 2 - 6}v12M1.5,${(TOP + BASE) / 2 - 6}v12`, stroke: "var(--s1)" }));
     drag(g, p => { const gap = get() - p; return v => put(v + gap); });
     g.addEventListener("keydown", e => {
@@ -55,9 +55,9 @@ export function makeSlider(data, onChange) {
     parts = { W, svg };
     const start = x(scale), end = x(last + 1);
     // Which device the weights come from.
-    svg.append(s("line", { x1: PAD, x2: start - 3, y1: 15, y2: 15, stroke: "var(--axis)", "stroke-width": 3, "stroke-linecap": "round" }),
-      s("line", { x1: start + 3, x2: end, y1: 15, y2: 15, stroke: "var(--s3)", "stroke-width": 3, "stroke-linecap": "round" }),
-      s("text", { x: PAD, y: 9 }, "Google Fit"), s("text", { x: start + 2, y: 9, class: "strong" }, W < 480 ? "Renpho scale" : "Renpho scale, since March 2021"));
+    svg.append(s("line", { x1: PAD, x2: start - 3, y1: 14, y2: 14, stroke: "var(--axis)", "stroke-width": 3, "stroke-linecap": "round" }),
+      s("line", { x1: start + 3, x2: end, y1: 14, y2: 14, stroke: "var(--s3)", "stroke-width": 3, "stroke-linecap": "round" }),
+      s("text", { x: PAD, y: 10 }, "Google Fit"), s("text", { x: start + 2, y: 10, class: "strong" }, W < 480 ? "Renpho scale" : "Renpho scale, since March 2021"));
     svg.append(s("rect", { x: PAD, y: TOP, width: W - 2 * PAD, height: BASE - TOP, rx: 6, fill: "var(--page)" }));
     parts.window = s("rect", { y: TOP, height: BASE - TOP, rx: 6, fill: "var(--s1)", "fill-opacity": .13, stroke: "var(--s1)" });
     svg.append(parts.window);
@@ -72,7 +72,7 @@ export function makeSlider(data, onChange) {
     const every = W < 480 ? 3 : W < 760 ? 2 : 1;
     for (let y = Math.ceil(first / 12); y * 12 <= last; y++) {
       svg.append(s("line", { x1: x(y * 12), x2: x(y * 12), y1: BASE, y2: BASE + 4, stroke: "var(--axis)" }));
-      if ((Math.floor(last / 12) - y) % every === 0) svg.append(s("text", { x: x(y * 12), y: BASE + 18, "text-anchor": "middle" }, String(y)));
+      if ((Math.floor(last / 12) - y) % every === 0) svg.append(s("text", { x: x(y * 12), y: BASE + 15, "text-anchor": "middle" }, String(y)));
     }
     // Outside the selection: the nearest handle jumps to the pointer.
     const track = s("rect", { x: 0, y: TOP, width: W, height: BASE - TOP, fill: "transparent" });
@@ -97,7 +97,7 @@ export function makeSlider(data, onChange) {
   }
 
   function paint() {
-    const a = x(from), b = x(to + 1), n = to - from + 1;
+    const a = x(from), b = x(to + 1);
     for (const r of [parts.window, parts.grab]) { r.setAttribute("x", a); r.setAttribute("width", b - a); }
     for (const [i, bar] of parts.bars) bar.setAttribute("fill", i >= from && i <= to ? "var(--s1)" : "var(--axis)");
     for (const [g, px, i] of [[parts.a, a, from], [parts.b, b, to]]) {
@@ -106,9 +106,8 @@ export function makeSlider(data, onChange) {
     }
     let total = 0;
     for (const [i, c] of counts) if (i >= from && i <= to) total += c;
-    const y = Math.floor(n / 12), m = n % 12, unit = (k, word) => k ? `${k} ${word}${k > 1 ? "s" : ""}` : "";
     $("rangetext").textContent = `${month(monthStart(from))} – ${month(monthStart(to))}`;
-    $("rangesub").textContent = `${[unit(y, "year"), unit(m, "month")].filter(Boolean).join(" and ")} · ${total.toLocaleString("en-GB")} weigh-ins`;
+    $("rangesub").textContent = `${total.toLocaleString("en-GB")} weigh-ins`;
     $("picks").replaceChildren(...PICKS.map(([name, start]) => {
       const b = el("button", { type: "button", "aria-pressed": to === last && from === start() }, name);
       b.onclick = () => { set(start(), last); requestAnimationFrame(() => [...$("picks").children].find(c => c.textContent === name).focus({ focusVisible: false })); };
