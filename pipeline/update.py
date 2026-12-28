@@ -34,12 +34,15 @@ def main(argv=None):
     if args.fetch:
         from .fetch import fetch
         try:
-            sources.append(fetch())
+            scale, girths = fetch()
         except Exception as error:
             # The library's message can hold account details; print the type only.
             code = getattr(error, "code", None)
             sys.exit(f"Could not read from Renpho: {type(error).__name__} (code {code}). "
                      "Nothing was changed.")
+        sources.append(scale)
+        # Only the names of the sites: values are not saved or shown yet.
+        print("Tape sites measured:", ", ".join(girths.columns[1:]) or "none")
     for new in sources:
         merged, added = load.merge_new(data, new)
         check(data, merged, added)
