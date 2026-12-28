@@ -74,3 +74,10 @@ def test_tape_measurements_leave_out_sites_not_measured():
     ])
     assert build.tape(frame) == {"waist": [["2024-06-27", 90.0], ["2024-10-21", 88.0]],
                                  "arm_left": [["2024-06-27", 33.0]]}
+
+
+def test_later_session_on_the_same_day_corrects_the_earlier_one():
+    frame = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:19", "2026-12-28 00:35"]),
+                          "hips": [95.9, 99.5], "waist": [95.5, np.nan], "shoulders": [47.0, 127.3]})
+    assert build.tape(frame) == {"hips": [["2026-12-28", 99.5]], "waist": [["2026-12-28", 95.5]],
+                                 "shoulders": [["2026-12-28", 127.3]]}

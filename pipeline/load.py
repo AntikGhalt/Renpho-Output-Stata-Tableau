@@ -86,7 +86,7 @@ def read_fit():
 
 def read_girths():
     if not GIRTHS_CSV.exists():
-        return pd.DataFrame(columns=["datetime"])
+        return pd.DataFrame({"datetime": pd.to_datetime([])})
     return pd.read_csv(GIRTHS_CSV, parse_dates=["datetime"])
 
 

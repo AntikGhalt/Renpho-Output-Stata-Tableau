@@ -10,7 +10,7 @@ const MEASURES = [
   ["season_mean", "Season mean", 8, "Average of the month means in each quarter."],
 ];
 const PARTS = [
-  ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
+  ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Shoulder width", ["shoulder_width"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
   ["Abdomen", ["abdomen"]], ["Hips", ["hips"]], ["Arms", ["arm", "arm_left", "arm_right"]],
   ["Thighs", ["thigh", "thigh_left", "thigh_right"]], ["Calves", ["calf", "calf_left", "calf_right"]],
   ...["custom", "custom_1", "custom_2", "custom_3", "custom_4", "custom_5"].map(c => [siteName(c), [c]]),
@@ -20,6 +20,7 @@ const SHOWN = new Set(["month_max", "month_min", "month_mean"]);
 let range = "scale", part = "Waist", data;
 
 function siteName(site) {
+  if (site === "shoulder_width") return "Shoulder width";
   const [base, side] = site.split("_"), name = base[0].toUpperCase() + base.slice(1);
   return side ? (/\d/.test(side) ? `${name} ${side}` : `${side[0].toUpperCase() + side.slice(1)} ${base}`) : name;
 }

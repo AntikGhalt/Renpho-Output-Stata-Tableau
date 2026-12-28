@@ -4,6 +4,7 @@ from pathlib import Path
 
 from . import measures as m
 
+SHOULDER_WIDTH_BELOW = 80
 OUT = Path(__file__).resolve().parent.parent / "site" / "data.json"
 
 
@@ -13,8 +14,21 @@ def _points(frame, date="date", value="weight_kg"):
 
 
 def tape(girths):
-    """Each site as [date, cm] pairs, leaving out sites not measured that day."""
-    return {site: _points(girths, "datetime", site) for site in girths.columns[1:]}
+    """Each site as [date, cm] pairs, leaving out sites not measured that day.
+
+    Several sessions on one day count as one: the last value of each site wins,
+    because later sessions add the missing sites or correct the earlier ones.
+    """
+    days = girths.assign(date=girths["datetime"].dt.normalize()).drop(columns="datetime") \
+        .groupby("date").last().reset_index()
+    if "shoulders" in days:
+        # Until 2023 the width across the shoulders was saved here (47-58 cm),
+        # later the distance around them (127 cm). They cannot be compared.
+        width = days["shoulders"] < SHOULDER_WIDTH_BELOW
+        days["shoulder_width"] = days["shoulders"].where(width)
+        days["shoulders"] = days["shoulders"].where(~width)
+    out = {site: _points(days, "date", site) for site in days.columns[1:]}
+    return {site: points for site, points in out.items() if points}
 
 
 def summary(renpho, fit, girths):
