@@ -9,14 +9,25 @@ const MEASURES = [
   ["eight_weeks", "8-week mean", 7, "Average of the weekly minimums in blocks of eight weeks."],
   ["season_mean", "Season mean", 8, "Average of the month means in each quarter."],
 ];
+const PARTS = [
+  ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
+  ["Abdomen", ["abdomen"]], ["Hips", ["hips"]], ["Arms", ["arm", "arm_left", "arm_right"]],
+  ["Thighs", ["thigh", "thigh_left", "thigh_right"]], ["Calves", ["calf", "calf_left", "calf_right"]],
+  ...["custom", "custom_1", "custom_2", "custom_3", "custom_4", "custom_5"].map(c => [siteName(c), [c]]),
+];
 const RANGES = [["1 year", 1], ["2 years", 2], ["Since 2021 (Renpho)", "scale"], ["All", null]];
 const SHOWN = new Set(["month_max", "month_min", "month_mean"]);
-let range = "scale", data;
+let range = "scale", part = "Waist", data;
+
+function siteName(site) {
+  const [base, side] = site.split("_"), name = base[0].toUpperCase() + base.slice(1);
+  return side ? (/\d/.test(side) ? `${name} ${side}` : `${side[0].toUpperCase() + side.slice(1)} ${base}`) : name;
+}
 
 const $ = id => document.getElementById(id);
 const ms = d => Date.parse(d.slice(0, 10) + "T00:00:00Z");
 const kg = v => v.toFixed(2);
-const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2);
+const signed = (v, n = 2) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(n);
 const fmt = (t, o) => new Date(t).toLocaleDateString("en-GB", { timeZone: "UTC", ...o });
 const month = t => fmt(t, { month: "short", year: "numeric" });
 const day = t => fmt(t, { day: "numeric", month: "short", year: "numeric" });
@@ -79,7 +90,7 @@ function timeAxis(f, x0, x1) {
 /* lines: [{name, color, points: [[t, v]]}] ; one crosshair reads every line */
 function lineChart(host, lines, opt) {
   lines = lines.filter(l => l.points.length);
-  if (!lines.length) { host.replaceChildren(el("p", { class: "sub" }, "Choose at least one measure.")); return; }
+  if (!lines.length) { host.replaceChildren(el("p", { class: "sub" }, opt.empty || "Choose at least one measure.")); return; }
   const all = lines.flatMap(l => l.points), vals = all.map(p => p[1]), times = all.map(p => p[0]);
   const x0 = Math.min(...times), x1 = Math.max(...times);
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
@@ -90,6 +101,7 @@ function lineChart(host, lines, opt) {
     const path = l.points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join("");
     f.svg.append(s("path", { d: path, fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
     const p = l.points.at(-1), cy = f.y(p[1]);
+    if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     if (ends.every(e => Math.abs(e - cy) > 13)) {
       ends.push(cy);
@@ -156,6 +168,78 @@ function periodChart(host, periods, from) {
   f.svg.append(s("line", { x1: f.L, x2: f.W - f.R, y1: f.y(0), y2: f.y(0), stroke: "var(--axis)" }));
 }
 
+/* Weight closest to a tape session, within a week of it. */
+function weightNear(d) {
+  const near = data.series.day_min.map(p => [Math.abs(ms(p[0]) - ms(d)), p[1]]).sort((a, b) => a[0] - b[0])[0];
+  return near && near[0] <= 7 * 864e5 ? near[1] : null;
+}
+
+function diffChart() {
+  const a = $("from").value, b = $("to").value, host = $("diff");
+  const rows = PARTS.flatMap(p => p[1]).filter(site => data.girths[site]).map(site => {
+    const at = new Map(data.girths[site]);
+    return { site, name: siteName(site), a: at.get(a), b: at.get(b) };
+  });
+  const both = rows.filter(r => r.a && r.b).map(r => ({ ...r, d: r.b - r.a }));
+  const skipped = rows.filter(r => !(r.a && r.b)).map(r => r.name);
+  const wa = weightNear(a), wb = weightNear(b);
+  $("diffnote").textContent = "Change in cm."
+    + (wa && wb ? ` Weight changed by ${signed(wb - wa)} kg between the same dates.` : "")
+    + (both.length && skipped.length ? ` Not measured on both dates: ${skipped.join(", ")}.` : "");
+  if (!both.length) { host.replaceChildren(el("p", { class: "sub" }, "No body part was measured on both dates.")); return; }
+  const W = Math.max(280, host.clientWidth), L = 96, R = 52, H = 30, height = both.length * H + 8;
+  const lo = Math.min(0, ...both.map(r => r.d)), hi = Math.max(0, ...both.map(r => r.d)), room = lo < 0 ? 48 : 0;
+  const x = v => L + room + (v - lo) / (hi - lo || 1) * (W - L - R - room), cm = v => signed(v, 1);
+  const svg = s("svg", { viewBox: `0 0 ${W} ${height}`, height, role: "group", "aria-label": "Change of each body part in cm" });
+  both.forEach((r, i) => {
+    const y = 4 + i * H, up = r.d >= 0, w = Math.abs(x(r.d) - x(0)), c = Math.min(4, w), e = x(r.d), k = up ? 1 : -1;
+    const color = up ? "var(--s1)" : "var(--s8)";
+    const bar = s("path", { fill: color, d: `M${x(0)},${y + 5}H${e - k * c}Q${e},${y + 5} ${e},${y + 5 + c}V${y + 23 - c}Q${e},${y + 23} ${e - k * c},${y + 23}H${x(0)}Z` });
+    const hit = s("rect", { x: 0, y, width: W, height: H, fill: "transparent", tabindex: 0, role: "img", "aria-label": `${r.name}: ${r.a.toFixed(1)} to ${r.b.toFixed(1)} cm, ${cm(r.d)}` });
+    const tip = () => { const q = hit.getBoundingClientRect(); bar.setAttribute("opacity", ".8");
+      showTip(q.left + e * q.width / W, q.top + q.height / 2, r.name, [[color, cm(r.d) + " cm", signed(r.d / r.a * 100, 1) + "%"], ["var(--axis)", r.a.toFixed(1), day(ms(a))], ["var(--axis)", r.b.toFixed(1), day(ms(b))]]); };
+    const off = () => { bar.removeAttribute("opacity"); hideTip(); };
+    for (const v of ["pointerenter", "pointerdown", "focus"]) hit.addEventListener(v, tip);
+    for (const v of ["pointerleave", "blur"]) hit.addEventListener(v, off);
+    svg.append(s("text", { x: 0, y: y + 18 }, r.name), bar,
+      s("text", { x: e + k * 6, y: y + 18, "text-anchor": up ? "start" : "end", class: "strong" }, cm(r.d)), hit);
+  });
+  svg.append(s("line", { x1: x(0), x2: x(0), y1: 0, y2: height, stroke: "var(--axis)" }));
+  host.replaceChildren(svg);
+}
+
+function tapeSetup() {
+  const days = [...new Set(Object.values(data.girths || {}).flatMap(p => p.map(q => q[0])))].sort();
+  if (!days.length) return;
+  $("tape").hidden = $("tapetable").hidden = false;
+  for (const id of ["from", "to"]) {
+    $(id).replaceChildren(...days.map(d => el("option", { value: d }, day(ms(d)))));
+    $(id).onchange = diffChart;
+  }
+  $("from").value = days.at(-2) || days[0];
+  $("to").value = days.at(-1);
+  const sites = PARTS.flatMap(p => p[1]).filter(k => data.girths[k]), maps = sites.map(k => new Map(data.girths[k]));
+  $("girths").replaceChildren(
+    el("thead", {}, el("tr", {}, ...["Date", ...sites.map(siteName)].map(t => el("th", { scope: "col" }, t)))),
+    el("tbody", {}, ...[...days].reverse().map(d => el("tr", {}, ...[day(ms(d)), ...maps.map(m => m.has(d) ? m.get(d).toFixed(1) : "–")].map(t => el("td", {}, t))))));
+}
+
+function tapeDraw(cut) {
+  if ($("tape").hidden) return;
+  diffChart();
+  const parts = PARTS.filter(p => p[1].some(k => data.girths[k]));
+  if (!parts.some(p => p[0] === part)) part = parts[0][0];
+  $("parts").replaceChildren(...parts.map(([name]) => {
+    const b = el("button", { type: "button", "aria-pressed": name === part }, name);
+    b.onclick = () => { part = name; draw(); [...$("parts").children].find(c => c.textContent === name).focus({ focusVisible: false }); };
+    return b;
+  }));
+  const lines = parts.find(p => p[0] === part)[1].filter(k => data.girths[k])
+    .map((k, i) => ({ name: siteName(k), color: `var(--s${i + 1})`, points: cut(data.girths[k]) }));
+  lineChart($("part"), lines, { height: 260, value: v => v.toFixed(1), when: day, dots: true, label: `${part} in cm`, empty: "No tape measurements in this period. Choose a longer one above." });
+  $("partkey").replaceChildren(...(lines.length > 1 ? lines.map(l => el("span", { class: "item" }, el("span", { class: "key", style: `--c:${l.color}` }), l.name)) : []));
+}
+
 function tiles() {
   const now = data.this_year, old = data.past_year;
   const delta = (a, b, name) => `${a > b ? "▲" : a < b ? "▼" : "="} ${signed((a - b) / b * 100)}% vs ${name}`;
@@ -213,6 +297,7 @@ function draw() {
   const one = v => v.toFixed(1);
   lineChart($("fat"), [{ name: "Body fat %", color: "var(--s1)", points: cut(data.body.body_fat_pct) }], { height: 200, value: one, when: month, label: "Body fat, percent of weight" });
   lineChart($("muscle"), [{ name: "Muscle kg", color: "var(--s1)", points: cut(data.body.muscle_kg) }], { height: 200, value: one, when: month, label: "Muscle mass in kg" });
+  tapeDraw(cut);
   yearChart();
   table(from);
 }
@@ -221,7 +306,7 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
   data = json;
   $("updated").textContent = `Last weigh-in ${day(ms(data.last.date))} at ${data.last.date.slice(11)} · ${data.weighins.toLocaleString("en-GB")} weigh-ins since 2014`;
   $("help").replaceChildren(...MEASURES.flatMap(([, name, , help]) => [el("dt", {}, name), el("dd", {}, help)]));
-  tiles(); draw();
+  tiles(); tapeSetup(); draw();
   let width = innerWidth;
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; draw(); } });
   addEventListener("scroll", hideTip, { passive: true });

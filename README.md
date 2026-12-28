@@ -1,7 +1,7 @@
 # Renpho measurements
 
 Weight and body composition from a Renpho scale since 2021, with Google Fit
-weights from 2014 to 2021 before it. A nightly job downloads new weigh-ins,
+weights from 2014 to 2021 before it. A weekly job downloads new weigh-ins,
 calculates the measures and updates the website.
 
 The first version (2022) used Stata, Excel and
@@ -16,12 +16,15 @@ still in this repository's history.
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
 | `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
 | `site/` | The website, published by Vercel |
-| `.github/workflows/update.yml` | The nightly job |
+| `.github/workflows/update.yml` | The weekly job. Run it at any time from the Actions tab |
 
 ## Settings
 
 The job needs two repository secrets, under Settings > Secrets and variables >
 Actions: `RENPHO_EMAIL` and `RENPHO_PASSWORD`.
+
+Renpho allows one session per account, so every download signs the phone app
+out. That is why the job runs once a week.
 
 ## Run it on a computer
 

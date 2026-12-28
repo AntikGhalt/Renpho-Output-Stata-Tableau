@@ -26,6 +26,8 @@ def check(old, new, added):
 def main(argv=None):
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--fetch", action="store_true")
+    args.add_argument("--save-girths", action="store_true",
+                      help="also save the tape measurements (they become public)")
     args.add_argument("--import", dest="files", nargs="*", default=[])
     args = args.parse_args(argv)
 
@@ -41,8 +43,8 @@ def main(argv=None):
             sys.exit(f"Could not read from Renpho: {type(error).__name__} (code {code}). "
                      "Nothing was changed.")
         sources.append(scale)
-        # Only the names of the sites: values are not saved or shown yet.
-        print("Tape sites measured:", ", ".join(girths.columns[1:]) or "none")
+        if args.save_girths and len(girths):
+            load.write_girths(girths)
     for new in sources:
         merged, added = load.merge_new(data, new)
         check(data, merged, added)
@@ -50,7 +52,7 @@ def main(argv=None):
         print(f"New weigh-ins: {added}")
     if sources:
         load.write_renpho(data)
-    build.build(data, load.read_fit())
+    build.build(data, load.read_fit(), load.read_girths())
 
 
 if __name__ == "__main__":

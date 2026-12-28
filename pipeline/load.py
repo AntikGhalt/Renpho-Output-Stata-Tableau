@@ -1,6 +1,7 @@
-"""Read and write the two measurement files kept in data/.
+"""Read and write the measurement files kept in data/.
 
 data/renpho.csv      one row per weigh-in on the Renpho scale
+data/girths.csv     one row per tape session, in cm (optional)
 data/google_fit.csv  lowest weight per day before the Renpho scale (2014-2021)
 """
 from pathlib import Path
@@ -9,6 +10,7 @@ import pandas as pd
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 RENPHO_CSV = DATA / "renpho.csv"
+GIRTHS_CSV = DATA / "girths.csv"
 FIT_CSV = DATA / "google_fit.csv"
 
 # First day measured on the Renpho scale. Google Fit is used only before it.
@@ -80,6 +82,18 @@ def write_renpho(frame):
 
 def read_fit():
     return pd.read_csv(FIT_CSV, parse_dates=["date"])
+
+
+def read_girths():
+    if not GIRTHS_CSV.exists():
+        return pd.DataFrame(columns=["datetime"])
+    return pd.read_csv(GIRTHS_CSV, parse_dates=["datetime"])
+
+
+def write_girths(frame):
+    # The server always sends every session, so the file is replaced. This way
+    # a session corrected or deleted in the app is corrected here too.
+    frame.to_csv(GIRTHS_CSV, index=False)
 
 
 def merge_new(old, new):

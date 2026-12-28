@@ -12,7 +12,12 @@ def _points(frame, date="date", value="weight_kg"):
             for d, v in zip(frame[date], frame[value]) if v == v]
 
 
-def summary(renpho, fit):
+def tape(girths):
+    """Each site as [date, cm] pairs, leaving out sites not measured that day."""
+    return {site: _points(girths, "datetime", site) for site in girths.columns[1:]}
+
+
+def summary(renpho, fit, girths):
     df = m.combine(renpho, fit)
     months = m.monthly(df)
     this_year, past_year = m.year_windows(months, df)
@@ -51,9 +56,10 @@ def summary(renpho, fit):
                      "per_month": round(float(p.per_month), 2)}
                     for p in periods.itertuples()],
         "body": {c: _points(body, "month", c) for c in ("body_fat_pct", "fat_kg", "muscle_kg")},
+        "girths": tape(girths),
     }
 
 
-def build(renpho, fit):
+def build(renpho, fit, girths):
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(summary(renpho, fit), separators=(",", ":")) + "\n")
+    OUT.write_text(json.dumps(summary(renpho, fit, girths), separators=(",", ":")) + "\n")

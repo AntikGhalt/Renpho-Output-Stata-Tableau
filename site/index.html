@@ -44,6 +44,25 @@
   </div>
   <p class="note">Read these two charts with care. In this data the scale gives nearly the same fat and muscle value every time the weight is the same, so they mostly repeat the weight chart. They do not show whether a change came from fat or muscle.</p>
 
+  <div id="tape" hidden>
+    <section class="card">
+      <h2>Tape measurements: what changed</h2>
+      <p class="sub" id="diffnote"></p>
+      <div class="pick">
+        <label>From <select id="from"></select></label>
+        <label>To <select id="to"></select></label>
+      </div>
+      <div class="chart" id="diff"></div>
+    </section>
+    <section class="card">
+      <h2>One body part over time</h2>
+      <p class="sub">Tape measurements in cm.</p>
+      <div class="legend" id="parts" role="group" aria-label="Body part"></div>
+      <div class="chart" id="part"></div>
+      <div class="legend" id="partkey"></div>
+    </section>
+  </div>
+
   <section class="card">
     <h2>Last 12 months against the 12 before</h2>
     <p class="sub">Month mean, kg. This chart always shows the latest two years.</p>
@@ -55,6 +74,10 @@
     <details>
       <summary>Monthly table</summary>
       <div class="scroll"><table id="table"></table></div>
+    </details>
+    <details id="tapetable" hidden>
+      <summary>Tape measurements table</summary>
+      <div class="scroll"><table id="girths"></table></div>
     </details>
     <details>
       <summary>How the measures are calculated</summary>

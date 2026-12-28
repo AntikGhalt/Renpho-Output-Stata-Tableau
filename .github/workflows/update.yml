@@ -2,7 +2,9 @@ name: Update measurements
 
 on:
   schedule:
-    - cron: "17 3 * * *"      # every night, 04:17 or 05:17 in Italy
+    # Every Monday, 04:17 or 05:17 in Italy. Not nightly, because each download
+    # signs the Renpho phone app out.
+    - cron: "17 3 * * 1"
   workflow_dispatch:
   push:
     branches: [main]

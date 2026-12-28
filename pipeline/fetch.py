@@ -91,6 +91,5 @@ def fetch():
         raise ValueError("no weigh-ins returned")
     raw = client.get_girth_measurements()
     own = [r for r in raw if str(r.get("userId", client.user_id)) == str(client.user_id)]
-    units = sorted({str(r.get(f.replace("Value", "Unit"))) for r in own for f in SITES if float(r.get(f) or 0) > 0})
-    print(f"Tape sessions: {len(own)} (other profiles: {len(raw) - len(own)}, unit codes: {units})")
+    print(f"Tape sessions: {len(own)}")
     return to_frame(records), girths_to_frame(own)

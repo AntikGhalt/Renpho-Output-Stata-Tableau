@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from pipeline import fetch, load, measures as m, update
+from pipeline import build, fetch, load, measures as m, update
 
 HERE = Path(__file__).parent
 
@@ -65,3 +65,12 @@ def test_someone_elses_weight_stops_the_update():
     both, added = load.merge_new(old, new)
     with pytest.raises(SystemExit):
         update.check(old, both, added)
+
+
+def test_tape_measurements_leave_out_sites_not_measured():
+    frame = fetch.girths_to_frame([
+        {"timeStamp": 1719500400, "waistValue": 90.0, "neckValue": 0.0, "leftArmValue": "33.04"},
+        {"timeStamp": 1729500400, "waistValue": 88.0, "neckValue": 0.0, "leftArmValue": "0"},
+    ])
+    assert build.tape(frame) == {"waist": [["2024-06-27", 90.0], ["2024-10-21", 88.0]],
+                                 "arm_left": [["2024-06-27", 33.0]]}
