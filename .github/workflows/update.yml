@@ -47,7 +47,7 @@ jobs:
             echo "::notice::RENPHO_EMAIL and RENPHO_PASSWORD are not set, so nothing was downloaded."
             exit 0
           fi
-          python -m pipeline.update --fetch
+          python -m pipeline.update --fetch --save-girths
 
       - name: Save
         if: success()
