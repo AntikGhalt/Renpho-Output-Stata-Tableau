@@ -31,12 +31,35 @@ def tape(girths):
     return {site: points for site, points in out.items() if points}
 
 
+def scale_check(scale):
+    """How far body fat and muscle say anything that weight does not."""
+    full = scale.dropna(subset=["body_fat_pct", "muscle_kg"])
+    same = full.groupby("weight_kg")["body_fat_pct"].agg(["min", "max", "size"]).query("size > 1")
+    return {"n": len(full),
+            "fat_corr": round(float(full["weight_kg"].corr(full["body_fat_pct"])), 3),
+            "muscle_corr": round(float(full["weight_kg"].corr(full["muscle_kg"])), 3),
+            "repeated_weights": len(same),
+            "fat_spread": round(float((same["max"] - same["min"]).max()), 1)}
+
+
+def _periods(df, months):
+    level = months.set_index("month")["mean"]
+    rows = []
+    for p in m.bulk_cut(months).itertuples():
+        inside = (df["month"] >= p.start) & (df["month"] <= p.end)
+        rows.append({"start": p.start.strftime("%Y-%m-%d"), "end": p.end.strftime("%Y-%m-%d"),
+                     "months": int(p.months), "change": round(float(p.change), 2),
+                     "per_month": round(float(p.per_month), 2),
+                     "from_kg": round(float(level[p.end] - p.change), 2),
+                     "to_kg": round(float(level[p.end]), 2), "weighins": int(inside.sum())})
+    return rows
+
+
 def summary(renpho, fit, girths):
     df = m.combine(renpho, fit)
     months = m.monthly(df)
     this_year, past_year = m.year_windows(months, df)
     last = df.iloc[-1]
-    periods = m.bulk_cut(months)
 
     scale = renpho[renpho["datetime"] >= m.RENPHO_START].copy()
     scale["fat_kg"] = scale["weight_kg"] * scale["body_fat_pct"] / 100
@@ -65,10 +88,10 @@ def summary(renpho, fit, girths):
             "eight_weeks": _points(m.eight_weeks(df)),
             "season_mean": _points(m.seasonal(months)),
         },
-        "periods": [{"start": p.start.strftime("%Y-%m-%d"), "end": p.end.strftime("%Y-%m-%d"),
-                     "months": int(p.months), "change": round(float(p.change), 2),
-                     "per_month": round(float(p.per_month), 2)}
-                    for p in periods.itertuples()],
+        "counts": [[d.strftime("%Y-%m-%d"), int(n)] for d, n in zip(months["month"], months["n"])],
+        "scale_start": m.RENPHO_START.strftime("%Y-%m-%d"),
+        "scale_check": scale_check(scale),
+        "periods": _periods(df, months),
         "body": {c: _points(body, "month", c) for c in ("body_fat_pct", "fat_kg", "muscle_kg")},
         "girths": tape(girths),
     }

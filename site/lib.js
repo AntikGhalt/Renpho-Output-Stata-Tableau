@@ -1,0 +1,138 @@
+/* Shared helpers and the line chart. */
+export const $ = id => document.getElementById(id);
+export const ms = d => Date.parse(d.slice(0, 10) + "T00:00:00Z");
+export const kg = v => v.toFixed(2);
+export const signed = (v, n = 2) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(n);
+export const fmt = (t, o) => new Date(t).toLocaleDateString("en-GB", { timeZone: "UTC", ...o });
+export const month = t => fmt(t, { month: "short", year: "numeric" });
+export const day = t => fmt(t, { day: "numeric", month: "short", year: "numeric" });
+
+export function el(tag, attrs = {}, ...kids) {
+  const node = tag.startsWith("svg:")
+    ? document.createElementNS("http://www.w3.org/2000/svg", tag.slice(4)) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...kids);
+  return node;
+}
+export const s = (tag, attrs, ...kids) => el("svg:" + tag, attrs, ...kids);
+
+export function showTip(x, y, title, rows) {
+  const tip = $("tip");
+  tip.replaceChildren(el("div", { class: "when" }, title), ...rows.map(([color, value, name]) =>
+    el("div", { class: "row" }, el("span", { class: "key", style: `--c:${color}` }), el("b", {}, value), el("span", {}, name))));
+  tip.hidden = false;
+  const box = tip.getBoundingClientRect();
+  const left = x + 14 + box.width > innerWidth ? x - 14 - box.width : x + 14;
+  tip.style.left = Math.max(4, left) + "px";
+  tip.style.top = Math.max(4, Math.min(y - box.height / 2, innerHeight - box.height - 4)) + "px";
+}
+export const hideTip = () => { $("tip").hidden = true; };
+
+export function ticks(lo, hi, n) {
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= raw);
+  const out = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(6));
+  return out;
+}
+
+export function frame(host, height, lo, hi, x0, x1, label) {
+  const W = Math.max(280, host.clientWidth), L = 38, R = 48, T = 14, B = 26;
+  const svg = s("svg", { viewBox: `0 0 ${W} ${height}`, height, role: "img", "aria-label": label, tabindex: 0 });
+  const x = t => L + (x1 > x0 ? (t - x0) / (x1 - x0) : .5) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo || 1) * (height - T - B);
+  for (const v of ticks(lo, hi, height > 260 ? 6 : 4)) {
+    svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)" }),
+      s("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, String(v).replace("-", "−")));
+  }
+  host.replaceChildren(svg);
+  return { svg, x, y, W, L, R, T, B, height };
+}
+
+export function timeAxis(f, x0, x1) {
+  const years = (x1 - x0) / 31557600000, stepM = years > 7 ? 24 : years > 3 ? 12 : years > 1.5 ? 6 : 3;
+  const every = f.W < 520 ? stepM * 2 : stepM, d = new Date(x0);
+  let m = d.getUTCFullYear() * 12 + Math.ceil(d.getUTCMonth() / stepM) * stepM;
+  m = Math.ceil(m / every) * every;
+  for (; ; m += every) {
+    const t = Date.UTC(Math.floor(m / 12), m % 12, 1);
+    if (t > x1) break;
+    if (t < x0) continue;
+    f.svg.append(s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, every % 12 || years < 1.5 ? month(t) : String(Math.floor(m / 12))));
+  }
+}
+
+/* lines: [{name, color, points: [[t, v]]}] ; one crosshair reads every line */
+export function lineChart(host, lines, opt) {
+  lines = lines.filter(l => l.points.length);
+  if (!lines.length) { host.replaceChildren(el("p", { class: "sub" }, opt.empty || "Choose at least one measure.")); return; }
+  const all = lines.flatMap(l => l.points), vals = all.map(p => p[1]), times = all.map(p => p[0]);
+  const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times)];
+  const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
+  const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
+  f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
+  if (opt.axis) opt.axis(f); else timeAxis(f, x0, x1);
+  const ends = [];
+  for (const l of lines) {
+    const path = l.points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join("");
+    f.svg.append(s("path", { d: path, fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    const p = l.points.at(-1), cy = f.y(p[1]);
+    if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
+    if (ends.every(e => Math.abs(e - cy) > 13)) {
+      ends.push(cy);
+      f.svg.append(s("text", { x: f.x(p[0]) + 8, y: cy + 4, class: "strong" }, opt.value(p[1])));
+    }
+  }
+  const stops = [...new Set(times)].sort((a, b) => a - b);
+  const hair = s("line", { y1: f.T, y2: f.height - f.B, stroke: "var(--axis)", visibility: "hidden" });
+  f.svg.append(hair);
+  let at = stops.length - 1;
+  const read = (i, cy) => {
+    at = i;
+    const t = stops[i], px = f.x(t), box = f.svg.getBoundingClientRect(), k = box.width / f.W;
+    hair.setAttribute("x1", px); hair.setAttribute("x2", px); hair.setAttribute("visibility", "visible");
+    // Each line shows its latest value at that date.
+    const rows = lines.map(l => [l, l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
+      .map(([l, p]) => [l.color, opt.value(p[1]), l.name]);
+    showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows);
+  };
+  const off = () => { hair.setAttribute("visibility", "hidden"); hideTip(); };
+  const move = e => {
+    const box = f.svg.getBoundingClientRect(), t = x0 + ((e.clientX - box.left) * f.W / box.width - f.L) / (f.W - f.L - f.R) * (x1 - x0);
+    let best = 0;
+    stops.forEach((v, i) => { if (Math.abs(v - t) < Math.abs(stops[best] - t)) best = i; });
+    read(best, e.clientY);
+  };
+  f.svg.addEventListener("pointermove", move);
+  f.svg.addEventListener("pointerdown", move);
+  f.svg.addEventListener("pointerleave", off);
+  f.svg.addEventListener("focus", () => { if (f.svg.matches(":focus-visible")) read(at); });
+  f.svg.addEventListener("blur", off);
+  f.svg.addEventListener("keydown", e => {
+    const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (go) { e.preventDefault(); read(Math.max(0, Math.min(stops.length - 1, at + go))); }
+  });
+}
+
+export const monthIndex = d => { const t = new Date(ms(d)); return t.getUTCFullYear() * 12 + t.getUTCMonth(); };
+export const monthStart = i => Date.UTC(Math.floor(i / 12), i % 12, 1);
+
+export function toggle(name, pressed, act, attrs = {}, ...kids) {
+  const b = el("button", { type: "button", "aria-pressed": pressed, ...attrs }, ...kids, name);
+  b.dataset.name = name;
+  b.onclick = () => {
+    const box = b.parentElement;
+    act();
+    [...box.children].find(c => c.dataset.name === name)?.focus({ focusVisible: false });
+  };
+  return b;
+}
+
+export const facts = rows => rows.map(([label, value]) => el("div", {}, el("div", { class: "label" }, label), el("div", { class: "value" }, value)));
+
+export function siteName(site) {
+  if (site === "shoulder_width") return "Shoulder width";
+  const [base, side] = site.split("_"), name = base[0].toUpperCase() + base.slice(1);
+  return side ? (/\d/.test(side) ? `${name} ${side}` : `${side[0].toUpperCase() + side.slice(1)} ${base}`) : name;
+}
