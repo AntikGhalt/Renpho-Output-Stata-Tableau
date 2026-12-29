@@ -21,9 +21,10 @@ const MUSCLE = { neck: .3, shoulders: .38, chest: .33, arm: .6, thigh: .42, calf
 // The fat slider: the belly and the folds grow most, then the hips; neck, shoulders and calves little. Also a drawing choice.
 const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .42, thigh: .42, calf: .2, hips: .5, waist: .8, abdomen: .8, high: .68 };
 const FATFOLD = 1.5;
+const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
 /* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
-   Abdomen and high hip are between waist and hips. */
-const CLASSIC = { neck: .37, shoulders: 1.618 * .7, waist: .7, abdomen: .745, high_hip: .79, hips: .85, arm: .36, thigh: .53, calf: .34 };
+   Waist and hips are wider than his .70 and .85, by choice. Abdomen and high hip are between waist and hips. */
+const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
 const MODELS = [["Stylized", 2], ["Mannequin", 0], ["Realistic", 1]];
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
@@ -88,14 +89,14 @@ export function makeBody(data, weightNear) {
   // Sites that change together, by the same percentage, unless unlinked.
   const LINKS = [["arm_left", "arm_right"], ["thigh_left", "thigh_right"], ["calf_left", "calf_right"], ["waist", "abdomen", "high_hip", "hips"]];
   const partners = name => !linked ? [] : LINKS.find(l => l.includes(name))?.filter(k => k !== name) || [];
-  let weight = 0, fat = 0, muscle = 0;              // where the sliders are
+  let weight = 0, fat = 0, muscle = 0, fold = 0;    // where the sliders are
   function reset() {
     if (edits) edits = {};
-    weight = fat = muscle = 0;
+    weight = fat = muscle = fold = 0;
   }
   /* Every change can be taken back: a drag of a number or of a slider is one step. */
   let undone = [], done = [], saved = "";
-  const state = () => JSON.stringify({ edits, weight, fat, muscle, linked });
+  const state = () => JSON.stringify({ edits, weight, fat, muscle, fold, linked });
   function forget() { undone = []; done = []; saved = state(); }
   function keep() {
     const now = state();
@@ -108,7 +109,7 @@ export function makeBody(data, weightNear) {
     if (!edits || !from.length) return;
     to.push(saved); saved = from.pop();
     const old = edits;
-    ({ edits, weight, fat, muscle, linked } = JSON.parse(saved));
+    ({ edits, weight, fat, muscle, fold, linked } = JSON.parse(saved));
     light([...SHAPED, ...FOLDED].filter(k => old[k] !== edits[k]));
     draw();
   }
@@ -122,7 +123,7 @@ export function makeBody(data, weightNear) {
     e.preventDefault();
     if (key === "y" || e.shiftKey) go(undone, done); else go(done, undone);
   });
-  for (const id of ["allrange", "musclerange", "fatrange"]) $(id).addEventListener("change", keep);
+  for (const id of ["allrange", "musclerange", "fatrange", "foldrange"]) $(id).addEventListener("change", keep);
   /* Multiply some of the values on screen; the ones changed by hand keep their change. */
   function scale(names, factor) {
     for (const k of names) multiply(k, factor(k));
@@ -148,6 +149,11 @@ export function makeBody(data, weightNear) {
     const f = Number($("fatrange").value), by = (1 + f / 100) / (1 + fat / 100);
     fat = f;
     scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** (isFold(k) ? FATFOLD : FAT[k.split("_")[0]]));
+  };
+  $("foldrange").oninput = () => {
+    const f = Number($("foldrange").value), by = reach(f) / reach(fold);
+    fold = f;
+    scale(FOLDED, () => by);
   };
   $("classic").onclick = () => {                    // each site goes to its own classical value; the chest stays
     reset();
@@ -357,9 +363,12 @@ export function makeBody(data, weightNear) {
     $("bodydouble").disabled = !base;
     $("bodydouble").title = base ? "Draw twice the difference from the compared date" : "Choose a date to compare with first";
     $("figure").classList.toggle("editing", !!edits);
-    $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fat && !muscle;
+    $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fat && !muscle && !fold;
     $("undo").disabled = !done.length; $("redo").disabled = !undone.length;
-    $("allrange").value = weight; $("musclerange").value = muscle; $("fatrange").value = fat;
+    $("allrange").value = weight; $("musclerange").value = muscle; $("fatrange").value = fat; $("foldrange").value = fold;
+    $("foldrow").hidden = model !== 1 || !folds;     // only the realistic body uses the thicknesses
+    const thicker = Math.round((reach(fold) - 1) * 100);
+    $("foldtext").textContent = thicker ? `${signed(thicker, 0)}%` : "as measured";
     $("editpanel").hidden = !edits;
     $("linkrow").hidden = !edits;
     const group = LINKS.find(l => l.includes(site));

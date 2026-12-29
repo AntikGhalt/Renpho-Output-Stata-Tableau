@@ -142,3 +142,12 @@ def test_past_forecasts_use_only_earlier_weights():
     before = [r for r in a if r["date"] <= late]
     assert before and before == [r for r in b if r["date"] <= late]
     assert a[-1] != b[-1]
+
+
+def test_forecast_bands_follow_the_past_errors():
+    forecast = [["2027-01-01", 80.0, 1.96], ["2027-02-01", 80.0, 1.96]]      # standard error 1
+    few = build._bands(forecast, [("2026-01-01", 1, 9.0)] * 10, 1, False)
+    assert few[0] == [80.0, 1.96, 1.28, .67]         # too few errors: the model's own band
+    errors = [("2026-01-01", a, r) for a in (1, 2) for r in np.linspace(0, 4, 101)]
+    v, w95, w80, w50 = build._bands(forecast, errors, 1, False)[1]
+    assert (w95, w80, w50) == (3.8, 3.2, 2.0)        # the percentiles of the errors

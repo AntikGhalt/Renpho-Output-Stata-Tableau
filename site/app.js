@@ -24,8 +24,8 @@ const PARTS = [
 const BASIC = ["month_max", "month_mean", "month_min"];
 const FITS = [
   ["smooth", "Smooth line", "var(--ink)", false, "A curve through the weekly minimums that follows bulks and cuts but not the noise of single weeks. It has no band, because it is only a clearer view of the data."],
-  ["model", "Simple model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months. The dotted part is the forecast, and its wider band is for the mean of a single month."],
-  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast: it starts from your latest weight, and its band is for the lowest weight of a single week."],
+  ["model", "Simple model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months. The dotted part is the forecast. Its three bands, from dark to light, should hold the mean of a single month 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
+  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast: it starts from your latest weight, and its three bands, from dark to light, should hold the lowest weight of a single week 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
 ];
 const TERMS = [
   ["bulk", "Bulk and cut", "Consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points."],
@@ -166,21 +166,21 @@ function drawPeriod() {
   const edge = stop > last ? +furthest : stop;
   const before = id => {                            // what a model said on the chosen date
     const said = then[id === "model" ? "simple" : id];
-    return said.rows.map(([v, h], i) => [id === "model" ? monthStart(monthIndex(then.date) + i) + 14 * DAY : ms(said.start) + i * 365.25 / 24 * DAY, v, h]).filter(p => p[0] <= Math.min(+until, edge));
+    return said.rows.map(([v, ...h], i) => [id === "model" ? monthStart(monthIndex(then.date) + i) + 14 * DAY : ms(said.start) + i * 365.25 / 24 * DAY, v, ...h]).filter(p => p[0] <= Math.min(+until, edge));
   };
-  const ahead = id => then ? open && months ? before(id) : [] : !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), p[1], p[2]]);
+  const ahead = id => then ? open && months ? before(id) : [] : !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), ...p.slice(1)]);
   const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
   // The dotted part starts where the line ends. The adaptive forecast itself starts at the latest weight, so it reaches it after two weeks.
   const next = id => {
     const rows = ahead(id), end = known(id).at(-1), at = end && ms(end[0]) + (id === "model" ? 14 * DAY : 0);
-    return rows.length && end ? [[at, end[1], end[2]], ...rows.slice(id === "adaptive" ? 1 : 0).filter(p => p[0] > at)] : rows;
+    return rows.length && end ? [[at, end[1], end[2], end[2] * .654, end[2] * .344], ...rows.slice(id === "adaptive" ? 1 : 0).filter(p => p[0] > at)] : rows;
   };
   $("origintext").textContent = then ? month(began) : "today";
   $("earlier").disabled = !past?.length || origin === 0;
   $("later").disabled = $("today").disabled = !then;
   const real = then && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
   $("aheadtext").textContent = !open ? (then ? "Outside the period shown" : "Choose a period that ends today to see it") : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
-    .map(([id, name]) => { const [, v, h] = next(id).at(-1); return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (${(v - h).toFixed(0)} to ${(v + h).toFixed(0)})`; }).join(", ") + (!then ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
+    .map(([id, name]) => { const [, v, , wide, half] = next(id).at(-1), span = h => `${(v - h).toFixed(0)}–${(v + h).toFixed(0)}`; return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (50%: ${span(half)}, 80%: ${span(wide)})`; }).join(", ") + (!then ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
   // A month value stands in the middle of its month, so that it lines up with the weekly ones.
   const monthly = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
@@ -221,9 +221,8 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
     + `${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. Adding the date explains part of the little that is left: the typical distance from the value expected falls from ${c.fat_error[0]} to ${c.fat_error[1]} points for body fat and from ${c.muscle_error[0]} to ${c.muscle_error[1]} kg for muscle, about what rounding to 0.1 leaves (0.029). Age is probably the reason, because the scale uses it, but age and calendar time cannot be told apart here. The charts therefore repeat the weight chart and cannot show whether a change was fat or muscle.`;
   const m = data.model;
   if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and a single month typically lies about ${m.typical_error} kg from it.`;
-  $("errors").tBodies[0].replaceChildren(...data.errors.map(e => el("tr", {}, ...[e.months, e.adaptive.toFixed(1), e.simple.toFixed(1), e.same.toFixed(1), `${e.adaptive_held}%`, `${e.simple_held}%`].map(t => el("td", {}, String(t))))));
+  $("errors").tBodies[0].replaceChildren(...data.errors.map(e => el("tr", {}, ...[e.months, e.adaptive.toFixed(1), e.simple.toFixed(1), e.same.toFixed(1), ...[e.adaptive_held, e.simple_held].map(h => h.join(" · "))].map(t => el("td", {}, String(t))))));
   $("errordates").textContent = data.errors.length ? `${data.errors.at(-1).dates} to ${data.errors[0].dates}` : "";
-  $("widen").textContent = m?.widen ?? "";
   $("alldefs").onclick = () => define("all");
   new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting) $("back").hidden = true; }).observe($("weight"));
   $("aheadrange").value = months;

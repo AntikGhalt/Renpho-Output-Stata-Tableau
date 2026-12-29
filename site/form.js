@@ -27,8 +27,8 @@ export function bodyForm(size) {
   const wide = Math.max(0, Math.log((size("abdomen") + size("high_hip") + size("hips")) / 293)), top = (size("shoulders") / 127 + size("chest") / 108) / 2 - 1;
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.75 * soft.belly, 1.2);
-  amounts.apron = squeeze(.3 * soft.belly ** 1.5, 1);
-  amounts.fill = clamp(soft.belly * 1.1, 0, 1);
+  const roll = amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
+  amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1); amounts.thin_face = .8 * amounts.thin_belly;
   const loose = clamp(.3 + .7 * soft.belly + 4 * wide, 0, 1);
   const chest = clamp(.8 * soft.belly, 0, 1), firm = part => (1 - clamp(soft[part], 0, 1)) * clamp(.35 + .6 * strong[part], 0, 1);
@@ -37,6 +37,6 @@ export function bodyForm(size) {
   for (const s of ["left", "right"]) { mix["arm_" + s] = { muscle: firm("arm") }; mix["thigh_" + s] = { muscle: .5 * firm("thigh") }; mix["calf_" + s] = { muscle: firm("thigh") }; }
   // Lines of the muscles and the bones under thin skin, drawn with light only.
   const show = (part, k) => clamp(k * amounts[(part[0] === "b" ? "thin_" : "muscle_") + part.slice(1)] * Math.exp(-2 * soft[part.slice(1)]), 0, 1);
-  const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1)];
+  const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), roll];
   return { amounts, mix, relief, layer: loose };
 }

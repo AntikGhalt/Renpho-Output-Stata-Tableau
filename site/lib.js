@@ -106,8 +106,9 @@ export function lineChart(host, lines, opt) {
       const [t, v] = l.next.at(-1), cy = f.y(v);
       if (ends.every(e => Math.abs(e - cy) > 13)) { ends.push(cy); f.svg.append(s("text", { x: f.x(t) + 6, y: cy + 4, class: "strong" }, opt.value(v))); }
     }
-    for (const [points, ink] of [[l.points, .16], [l.next || [], .15]]) if (points[0]?.length > 2) {   // the bands of the 95% interval, under every line
-      const edge = way => points.map(p => `${f.x(p[0]).toFixed(1)},${f.y(p[1] + way * p[2]).toFixed(1)}`);
+    // Bands go under every line. A line has one (95%); a forecast has three on top of each other: 50%, 80% and 95%.
+    for (const [points, ink, at] of [[l.points, .16, 2], ...[4, 3, 2].map(k => [l.next || [], .13, k])]) if (points.at(-1)?.length > at) {
+      const edge = way => points.map(p => `${f.x(p[0]).toFixed(1)},${f.y(p[1] + way * p[at]).toFixed(1)}`);
       f.svg.insertBefore(s("path", { d: `M${edge(1).join("L")}L${edge(-1).reverse().join("L")}Z`, fill: l.color, "fill-opacity": ink }), f.svg.firstChild);
     }
     if (l.quiet) continue;
@@ -131,7 +132,7 @@ export function lineChart(host, lines, opt) {
     // Each line shows its latest value at that date.
     const rows = lines.map(l => [l, l.next?.length && t >= l.next[0][0] ? l.next.filter(p => p[0] <= t).at(-1)
       : ahead && t > l.points.at(-1)[0] + 31 * 864e5 ? null : l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
-      .map(([l, p]) => [l.color, opt.value(p[1]) + (p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name]);
+      .map(([l, p]) => [l.color, opt.value(p[1]) + (p[4] ? "" : p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name + (p[4] ? ` · 50% ±${p[4].toFixed(1)}, 80% ±${p[3].toFixed(1)}, 95% ±${p[2].toFixed(1)}` : "")]);
     showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows);
   };
   const off = () => { hair.setAttribute("visibility", "hidden"); hideTip(); };

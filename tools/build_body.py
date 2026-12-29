@@ -83,7 +83,7 @@ v=smooth(v,face,2)
 torso=(1-armL-armR).clip(0,1)
 chest=ramp(Y,3.6,3.9)*ramp(-Y,-5.2,-4.8)*ramp(Z,.8,1.2)*torso
 v=smooth(v,chest,6)
-crotch=ramp(Y,-1.2,-.7)*ramp(-Y,-.9,-.4)*ramp(-np.abs(X),-.6,-.35)
+crotch=ramp(Y,-1.2,-.7)*ramp(-Y,-.9,-.4)*ramp(-np.abs(X),-.6,-.35)*ramp(Z,-.35,.1)   # the front only: behind, the two sides of the seat must keep their form
 v=smooth(v,crotch,12)
 K=178/np.ptp(v[body][:,1])/10*10          # to cm: dm*10*k
 floor=v[body][:,1].min(); K=178/np.ptp(v[body][:,1])
@@ -228,9 +228,15 @@ cz=float(np.mean([middle(here,rings[n])[2] for n in ('abdomen','high_hip')])); p
 angle=np.degrees(np.arctan2(np.abs(px),pz)); out=np.stack([px,0*px,pz],1)/np.maximum(np.hypot(px,pz),1e-6)[:,None]
 def bump(level,down,up,at,wide_): return np.exp(-((h-level)/np.where(h<level,down,up))**2)*np.exp(-((angle-at)/wide_)**2)*trunk_
 flank=out*(bump(105,6,15,118,48)*3.4)[:,None]; flank[:,1]-=bump(103,6,12,112,42)*1.0
-apron=out*(bump(105,8,15,0,62)*3.)[:,None]; apron[:,1]-=bump(102,4,8,0,48)*1.4
 f_=even(same_tape(here+flank)-here,4)*trunk_[:,None]; report('flank',f_); morph['flank+']=(f_*keep[:,None])[order]
-f_=even(same_tape(here+apron)-here,2)*trunk_[:,None]; report('apron',f_); morph['apron+']=(f_*keep[:,None])[order]
+# Soft fat also folds and hangs: a lower roll over the waistband, a crease through the navel with a smaller roll over it, and the same at the sides.
+def band(y,up,down,at,wide_): return np.exp(-((h-y)/np.where(h>y,up,down))**2-((angle-at)/wide_)**2)*trunk_
+low=band(100.6,5,2.6,0,72); side_=band(102,5,4,118,38)
+ax=np.abs(here[:,0])
+roll=out*(3.6*band(101.5,5,3.4,0,70)-1.1*band(95.6,1.6,2.4,0,72)-1.1*band(107.4+.014*np.minimum(ax,16)**2,1.6,1.6,0,42)+1.*band(113.5,4,3.5,0,55)
+          +1.6*side_-.2*band(96.2,2,2.5,118,38)-.9*band(109.6+.25*(here[:,2]+2).clip(-9,0),1.7,1.7,115,26)+.8*band(114.5,4,3.5,118,32))[:,None]
+hang=band(101.5,5,3.9,0,60); roll[:,1]-=6.6*hang*(1-.22*band(99.2,1.8,1.8,0,34))+2.4*side_
+roll=even(roll,2); report('roll',roll); morph['roll+']=(roll*keep[:,None])[order]
 # Where a longer tape goes. A site has its plain change, and two others: as fat and as muscle.
 def level(n): return middle(here,rings[n])[1]
 def grow(n,up,down,parts,trunk_=trunk_): return out*(sum(k*np.exp(-((h-level(n)-dy)/np.where(h<level(n)+dy,down,up))**2)*np.exp(-((angle-at)/w)**2) for at,w,k,dy in parts)*trunk_)[:,None]
@@ -252,11 +258,16 @@ belly_=.10*even(paunch,6)*trunkarm+layer(1.6*zone(107,17,15,0,62)+.75*zone(115,6
 belly_[:,1]-=.12*zone(103,9,8,0,60)*trunkarm[:,0]
 store('gain_belly',belly_)
 cleft=1-.8*np.exp(-(here[:,0]/2.4)**2)*(here[:,2]<0)
-seat_=even(skin_*(.8*np.exp(-((h-79)/9)**2-((ax-4.5)/5)**2)*trunkarm[:,0])[:,None],4)+layer(2.5*spot_(8.5,86.5,-8,9,9.5,6,10)*cleft+.3*spot_(10,77,-7,9,7,10,8)+.55*zone(87,13,22,100,48)+.55*zone(95,6,7,0,55)+.4*zone(97,9,9,140,45)*cleft,4)
-store('gain_seat',seat_)
+# The seat: on each side a dome with a clear lower edge (the fold over the thigh), widest at the level of the hip tape.
+def dome(x,y,left,right,up,down,p): r=np.hypot((ax-x)/np.where(ax<x,left,right),(h-y)/np.where(h>y,up,down)); return (1-r**2).clip(0,1)**p*(here[:,2]<0)
+seat_=np.zeros_like(here); cheek=dome(6.4,90.3,6.4,10.6,13,8.2,.65)
+seat_[:,2]=-2.9*cheek; seat_[:,0]=np.sign(here[:,0])*.35*cheek*(ax-6)/4
+close_=np.zeros_like(here); close_[:N0,0]=(-here[:,0]*.16*np.exp(-(ax/7)**2-((h-82)/np.where(h>82,3,5))**2)*trunkarm[:,0])[:N0]
+seat_=even(seat_*trunkarm,2)+even(skin_*(.8*spot_(7.5,80,-8,6,4,6,8)*trunkarm[:,0])[:,None],3)+.5*even(cm(posed(target('buttocks/buttocks-volume-incr'))),1)*trunkarm*(here[:,2]<0)[:,None]+even(close_,2)+layer(.75*zone(89,12,12,95,42)+.55*zone(95,6,7,0,55)+.35*zone(98,9,8,140,45)*cleft,4)
+store('gain_seat',seat_,-even(seat_,14))     # less of it leaves no step on the thigh
 # Fat also fills the grooves of a lean body: the middle line under the navel, the small of the back, the top of the cleft.
 flat=np.concatenate([here[:N0],here[N0:]]); flat=even(flat,40)-here
-fill=np.exp(-((h-99.5)/5.5)**2-(here[:,0]/5)**2)*(here[:,2]>0)+np.clip(np.exp(-((h-107)/6)**2-(here[:,0]/14)**2)+np.exp(-((h-99)/5)**2-(here[:,0]/4)**2),0,1)*(here[:,2]<0)
+fill=np.exp(-((h-98)/np.where(h>98,6.5,5.5))**2-(here[:,0]/5.5)**2)*(here[:,2]>0)+np.clip(np.exp(-((h-107)/6)**2-(here[:,0]/14)**2)+np.exp(-((h-99)/5)**2-(here[:,0]/4)**2),0,1)*(here[:,2]<0)
 store('fill',even(flat*(fill*trunkarm[:,0])[:,None],2))
 print('gain peaks',np.linalg.norm(belly_,axis=1).max(),np.linalg.norm(seat_,axis=1).max())
 trunkarm=(1-arms).clip(0,1)[:,None]

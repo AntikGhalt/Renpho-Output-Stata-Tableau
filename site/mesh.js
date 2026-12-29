@@ -173,7 +173,7 @@ void main() {
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief;   // style
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief; uniform float roll;   // style
 varying vec3 N, R; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 float grain(vec3 q) {                               // smooth noise, 0 to 1
@@ -191,6 +191,7 @@ float line(float d, float w) { d /= w; return exp(-d * d); }
 float under(vec3 r) {
   float x = abs(r.x), y = r.y, h = 0., body_ = step(K.x, .5), frontal = smoothstep(2., 7., r.z) * body_, rear = smoothstep(0., -4., r.z) * body_;
   h -= .55 * line(x, .75) * line(y - 107.6, .95) * frontal;                             // navel
+  h -= roll * body_ * (.2 * line(y - 107.2 - .014 * x * x - .25 * sin(r.x * .45 + 1.), .9) * smoothstep(.8, 2.2, x) * smoothstep(13., 3., x) * smoothstep(0., 5., r.z) + .09 * line(y - 109.6 - .4 * min(r.z + 2., 0.), 1.2) * smoothstep(10., 14., x) * smoothstep(5., 0., r.z));   // creases between rolls of fat
   float edge = 7.2 + .035 * (y - 98.) - .9 * smoothstep(110., 98., y), belly = smoothstep(95., 101., y) * smoothstep(128., 121., y);
   float inside = smoothstep(edge + .8, edge - 1., x);
   h -= relief.x * frontal * belly * (.32 * line(x, 1.1) + .34 * line(x - edge, 1.7) + inside * .2 * (line(y - 109.2 - .06 * x + .5 * sin(r.x * .5), 1.2) + line(y - 115.4 - .1 * x - .4 * sin(r.x * .6 + 1.), 1.2) + line(y - 121. - .12 * x, 1.4)));
@@ -240,6 +241,13 @@ void main() {
     float size = length(g); n = normalize(n - g * min(1., 1.1 / max(size, .001)));
     key = dot(n, normalize(vec3(-.55, .6, .6)));
     open *= clamp(1. + .35 * here, .7, 1.1);
+    float trunk_ = step(K.x, .5);                 // shade under the hanging belly and under the seat
+    float a_ = abs(R.x);
+    open *= 1. - trunk_ * min(.5, .45 * roll) * line(R.y - 96.4, 2.) * smoothstep(-6., 3., R.z);
+    open *= 1. - trunk_ * min(.3, .22 * roll) * (line(R.y - 107.2 - .014 * a_ * a_ - .25 * sin(R.x * .45 + 1.), .55) * smoothstep(.8, 2.2, a_) * smoothstep(13., 3., a_) * smoothstep(0., 5., R.z) + .6 * line(R.y - 109.6 - .4 * min(R.z + 2., 0.), .6) * smoothstep(10., 14., a_) * smoothstep(5., 0., R.z));
+    open = mix(open, max(open, .82), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
+    float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.)));       // the fold under the seat rises outwards
+    open *= 1. - trunk_ * min(.28, .02 + .3 * roll) * line(R.y - under_, .9) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
   }
   open = mix(open, max(open, .55), smoothstep(150., 155., R.y));
   float x = abs(R.x);
@@ -277,7 +285,7 @@ void main() {
   // Light goes a little way into skin: red reaches furthest round the edge of the shadow.
   vec3 wrap = bare * vec3(.42, .25, .20), lit = clamp((vec3(key) + wrap) / (1. + wrap), 0., 1.); lit = lit * lit * (1.4 - .4 * lit);
   vec3 light = vec3(.38, .36, .37) * mix(.34, 1.1, open) + vec3(.86, .83, .79) * lit * mix(.5, 1., open) + vec3(.15, .17, .21) * fill * open + vec3(.09, .10, .12) * sky * open;
-  light += bare * vec3(.07, .015, .012) * (1. - open);
+  light += bare * vec3(.07, .015, .012) * (1. - open) + shorts * vec3(.24, .25, .27) * max(n.z, 0.) * open;
   vec3 h1 = normalize(vec3(-.55, .6, .6) + vec3(0., 0., 1.)), h2 = normalize(vec3(.9, .1, .35) + vec3(0., 0., 1.));
   float gloss = (.75 + 1.4 * foldy) * (.035 * pow(max(dot(n, h1), 0.), 12.) + .07 * pow(max(dot(n, h1), 0.), 55.) + .05 * pow(max(dot(n, h2), 0.), 20.));
   float rim = .10 * edge * (.4 + .6 * sky) * open;
@@ -300,7 +308,7 @@ export function makeRenderer(canvas, body) {
     gl.attachShader(program, sh);
   }
   gl.linkProgram(program); gl.useProgram(program);
-  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), joint: at("joint") };
+  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), joint: at("joint") };
   const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
   const rest = buffer(body.rest), kind = buffer(body.kind);
   const triangles = buffer(body.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
@@ -320,7 +328,7 @@ export function makeRenderer(canvas, body) {
       gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const [skin, cloth] = [["--skin", "--cloth"], ["--tone", "--cloth"], ["--flat", "--flat2"]][style].map(rgb);
-      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief);
+      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0);
       for (const { turn, x, bare } of views) {
         const shift = 2 * x / W - 1;
         gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
