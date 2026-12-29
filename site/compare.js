@@ -49,7 +49,7 @@ export function makeCompare(data) {
     const month0 = (l, n) => monthIndex(new Date(l.start + n * week).toISOString()) - l.months[0];
     const avg = l => { const v = l.points.filter(p => both.includes(weekly ? month0(l, p[0]) : p[0])).map(p => p[1]); return v.reduce((t, x) => t + x, 0) / v.length; };
     const [a, b] = lines.map(avg);
-    $("cmpmeasure").textContent = weekly ? "Weekly minimum" : "Month mean";
+    $("cmpmeasure").textContent = weekly ? "Weekly minimum" : "Month mean adj.";
     $("cmpfacts").replaceChildren(...(both.length ? facts([
       [`Average, ${lines[0].name}`, `${kg(a)} kg`], [`Average, ${lines[1].name}`, `${kg(b)} kg`],
       ["Difference", `${signed(a - b)} kg (${signed((a - b) / b * 100, 1)}%)`], ["Months with data in both", `${both.length} of ${now.length}`]])

@@ -12,8 +12,10 @@ still in this repository's history.
 |---|---|
 | `data/renpho.csv` | One row per weigh-in |
 | `data/google_fit.csv` | Lowest weight per day before the scale |
+| `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`. Add a row for each new session |
 | `data/inbox/` | Drop an app export here to add it by hand |
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
+| `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the simple model and the skinfolds |
 | `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
 | `site/` | The website, published by Vercel |
 | `tools/build_body.py` | Makes the 3D body (`site/body.bin`) from MakeHuman assets (CC0). Not part of the weekly update |
@@ -26,6 +28,9 @@ Actions: `RENPHO_EMAIL` and `RENPHO_PASSWORD`.
 
 Renpho allows one session per account, so every download signs the phone app
 out. That is why the job runs once a week.
+
+In the Renpho app, "Custom" is the high hip. Skinfolds saved as Custom 1
+(abdomen), Custom 2 (arm) and Custom 3 (thigh) are read from there too.
 
 ## Run it on a computer
 

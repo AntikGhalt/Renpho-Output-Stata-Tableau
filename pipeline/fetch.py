@@ -72,7 +72,8 @@ def girths_to_frame(records):
     out["datetime"] = pd.to_datetime(out["datetime"])
     for col in SITES.values():
         value = pd.to_numeric(out[col], errors="coerce")
-        out[col] = value.where(value > 0).round(1)
+        # Custom fields can hold skinfolds, where half a millimetre counts.
+        out[col] = value.where(value > 0).round(2 if col.startswith("custom") else 1)
     out = out.dropna(subset=list(SITES.values()), how="all")
     out = out.drop(columns=[c for c in SITES.values() if out[c].isna().all()])
     return out.sort_values("datetime").reset_index(drop=True)

@@ -65,8 +65,14 @@ export function timeAxis(f, x0, x1) {
 /* lines: [{name, color, points: [[t, v]]}] ; one crosshair reads every line */
 export function lineChart(host, lines, opt) {
   lines = lines.filter(l => l.points.length);
-  if (!lines.length) { host.replaceChildren(el("p", { class: "sub" }, opt.empty || "Choose at least one measure.")); return; }
-  const all = lines.flatMap(l => l.points), vals = all.map(p => p[1]), times = all.map(p => p[0]);
+  if (!lines.length) {                              // an empty chart keeps its place and its axes
+    if (!opt.blank) { host.replaceChildren(el("p", { class: "sub" }, opt.empty)); return; }
+    const { lo, hi, from, to } = opt.blank, f = frame(host, opt.height, lo, hi, from, to, opt.label);
+    timeAxis(f, from, to);
+    f.svg.append(s("text", { x: (f.L + f.W - f.R) / 2, y: opt.height / 2, "text-anchor": "middle" }, opt.empty));
+    return;
+  }
+  const all = lines.flatMap(l => l.points), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
   const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times)];
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
   const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
@@ -75,7 +81,17 @@ export function lineChart(host, lines, opt) {
   const ends = [];
   for (const l of lines) {
     const path = l.points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join("");
-    f.svg.append(s("path", { d: path, fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    f.svg.append(s("path", { d: path, fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(l.dash ? { "stroke-dasharray": "6 5" } : {}) }));
+    if (l.points[0].length > 2) {                   // error bars, not closer than 26 px
+      let last = -99;
+      for (const [t, v, half] of l.points) {
+        const px = f.x(t);
+        if (px - last < 26) continue;
+        last = px;
+        f.svg.append(s("path", { d: `M${px - 3},${f.y(v + half)}h6m-3,0V${f.y(v - half)}m-3,0h6`, fill: "none", stroke: l.color, "stroke-width": 1.25 }));
+      }
+    }
+    if (l.quiet) continue;
     const p = l.points.at(-1), cy = f.y(p[1]);
     if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
@@ -94,7 +110,7 @@ export function lineChart(host, lines, opt) {
     hair.setAttribute("x1", px); hair.setAttribute("x2", px); hair.setAttribute("visibility", "visible");
     // Each line shows its latest value at that date.
     const rows = lines.map(l => [l, l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
-      .map(([l, p]) => [l.color, opt.value(p[1]), l.name]);
+      .map(([l, p]) => [l.color, opt.value(p[1]) + (p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name]);
     showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows);
   };
   const off = () => { hair.setAttribute("visibility", "hidden"); hideTip(); };
@@ -133,6 +149,8 @@ export const facts = rows => rows.map(([label, value]) => el("div", {}, el("div"
 
 export function siteName(site) {
   if (site === "shoulders_old") return "Shoulders, old method";
+  if (site === "high_hip") return "High hip";
   const [base, side] = site.split("_"), name = base[0].toUpperCase() + base.slice(1);
+  if (side === "fold") return `${name} thickness`;
   return side ? (/\d/.test(side) ? `${name} ${side}` : `${side[0].toUpperCase() + side.slice(1)} ${base}`) : name;
 }

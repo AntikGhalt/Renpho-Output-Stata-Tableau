@@ -89,7 +89,7 @@ K=178/np.ptp(v[body][:,1])/10*10          # to cm: dm*10*k
 floor=v[body][:,1].min(); K=178/np.ptp(v[body][:,1])
 def cm(a): return a*K
 N=len(order)
-P=cm(v-[0,floor,0])[order]
+P_all=cm(v-[0,floor,0]); P=P_all[order]
 arms=armL+armR
 ab_y=1.55; axis=np.array([0,0,.35])
 fall=np.exp(-((Y-ab_y)/.62)**2)*torso
@@ -106,6 +106,9 @@ for k,n in (('upperarm','arm'),('calf','calf')):
         d=posed(target(f'measure/measure-{k}-circ-{t}'))
         put(n+'_left'+s,d,L); put(n+'_right'+s,d,Rr)
 put('abdomen+',dab); put('abdomen-',-dab)
+hh_y=1.12                                            # high hip: under the abdomen, over the buttocks
+f_=np.exp(-((Y-hh_y)/.30)**2)*torso; dhh=np.zeros_like(v); dhh[:,0]=v[:,0]*f_*.1; dhh[:,2]=(v[:,2]-.25)*f_*.1
+put('high_hip+',dhh); put('high_hip-',-dhh)
 J=lambda n: joint(pose(base),n)
 # Thighs grow around the bone, most from just under the hip to the middle, and
 # fade out at the knee, so the widest part is where the tape goes.
@@ -117,12 +120,6 @@ for s_,k,sign in (('left','L',1),('right','R',-1)):
     fade=smoothstep((t+.32)/.42)*(1-smoothstep((t-.22)/.66))*smoothstep(X*sign/.12)*torso
     for q,z in (('+',1),('-',-1)): put(f'thigh_{s_}{q}',away*(fade*z*.12)[:,None])
 for q,t in (('+','incr'),('-','decr')): put('shoulders'+q,posed(target(f'measure/measure-shoulder-dist-{t}')))
-# Whole-body changes of build, used by the realistic model before the tape sites.
-def build(m,w):
-    b=macro(1,m,w); b=pose(b); f=b[body][:,1].min(); return (b-[0,f,0])*178/np.ptp(b[body][:,1])
-here=build(.5,.5)
-for n,hi,lo in (('muscle',(1,.5),(0,.5)),('weight',(.5,1),(.5,0))):
-    for q,to in (('+',hi),('-',lo)): morph[n+q]=(build(*to)-here)[order]
 # Rings the tape follows: where a plane through c, square to n, cuts the skin.
 def cut(c,n,mask):
     n=np.array(n,float); h=(v-np.array(c))@n; out={}
@@ -133,13 +130,69 @@ def cut(c,n,mask):
     return [(a,b,t) for (a,b),t in out.items()]
 trunk=arms<.4; up=[0,1,0]
 rings={'neck':cut([0,6.71,.32],[0,1,.5],trunk),'chest':cut([0,4.3,0],up,trunk),'waist':cut([0,2.34,0],up,trunk),
-       'abdomen':cut([0,ab_y,0],up,trunk),'hips':cut([0,.7,0],up,trunk),'shoulders':cut([0,5.4,0],up,arms<2)}
+       'abdomen':cut([0,ab_y,0],up,trunk),'high_hip':cut([0,hh_y,0],up,trunk),'hips':cut([0,.7,0],up,trunk),'shoulders':cut([0,5.4,0],up,arms<2)}
 for s_,k,arm_,q in (('left','L',armL,X>0),('right','R',armR,X<0)):
     a,b,c,d=J(f'upperarm01.{k}____head'),J(f'lowerarm01.{k}____head'),J(f'upperleg01.{k}____head'),J(f'lowerleg01.{k}____head')
     e=J(f'foot.{k}____head')
     rings['arm_'+s_]=cut(a+(b-a)*.52,b-a,arm_>.5)
     rings['thigh_'+s_]=cut(c+(d-c)*.27,d-c,q&trunk)
     rings['calf_'+s_]=cut(d+(e-d)*.28,e-d,q&trunk)
+# Fat and muscle at the same tape values. Two extreme bodies are made, one with
+# much fat and one lean and muscular. Each is then scaled across, level by
+# level, until every tape site is as long as on the starting body. What is left
+# is only the form: soft and round, or flat with visible muscles. The change is
+# cut into trunk, arms and legs, so that each caliper value moves its own part.
+def build(m,w,extra):
+    b=macro(1,m,w)
+    for n,k in extra: b=b+k*target(n)
+    b=pose(b); f=b[body][:,1].min(); return (b-[0,f,0])*178/np.ptp(b[body][:,1])
+def limb(part,kind): return [(f'armslegs/{a}-{part}-{kind}',1.) for a in 'lr']
+here=build(.5,.5,[])
+soft=build(.0,1.,[('stomach/stomach-tone-decr',1.),('buttocks/buttocks-volume-incr',.4),('torso/torso-muscle-pectoral-decr',.6)]
+           +limb('upperarm','fat-incr')+limb('upperarm','muscle-decr')+limb('upperleg','fat-incr')+limb('upperleg','muscle-decr')+limb('lowerarm','fat-incr')+limb('lowerleg','fat-incr'))
+hard=build(1.,.25,[('stomach/stomach-tone-incr',1.),('torso/torso-muscle-pectoral-incr',.7),('torso/torso-muscle-dorsi-incr',.6)]
+           +limb('upperarm','muscle-incr')+limb('upperarm-shoulder','muscle-incr')+limb('upperleg','muscle-incr')+limb('lowerarm','muscle-incr')+limb('lowerleg','muscle-incr'))
+def around(q,ring):
+    p=np.array([q[a]*(1-t)+q[b]*t for a,b,t in ring]); p=p[np.lexsort((p[:,2],p[:,0]))]
+    def half(l):
+        o=[]
+        for c in l:
+            while len(o)>1 and (o[-1][0]-o[-2][0])*(c[2]-o[-2][2])-(o[-1][2]-o[-2][2])*(c[0]-o[-2][0])<=0: o.pop()
+            o.append(c)
+        return o[:-1]
+    h=np.array(half(p)+half(p[::-1])); return np.linalg.norm(h-np.roll(h,-1,0),axis=1).sum()
+def middle(q,ring): return np.mean([q[a]*(1-t)+q[b]*t for a,b,t in ring],0)
+SITES=['neck','chest','waist','abdomen','high_hip','hips']
+def ease(x,xs,ys):                                  # smooth steps between the sites
+    xs,ys=np.array(xs),np.array(ys); x=np.clip(x,xs[0],xs[-1]); i=np.clip(np.searchsorted(xs,x)-1,0,len(xs)-2)
+    u=(x-xs[i])/(xs[i+1]-xs[i]); u=u*u*(3-2*u); return ys[i]*(1-u)+ys[i+1]*u
+wide=cm(posed(target('measure/measure-shoulder-dist-incr'))); wide/=np.abs(wide).max()
+def same_tape(q):
+    q=q.copy()
+    for _ in range(25):
+        lev=sorted((middle(q,rings[n])[1],around(here,rings[n])/around(q,rings[n]),middle(q,rings[n])[2]) for n in SITES)
+        ys=[a[0] for a in lev]; k=ease(q[:,1],ys,[a[1] for a in lev]); z=ease(q[:,1],ys,[a[2] for a in lev])
+        w=(1-arms).clip(0,1)*np.clip((q[:,1]-ys[0]+14)/12,0,1)
+        q[:,0]+=q[:,0]*(k-1)*w; q[:,2]+=(q[:,2]-z)*(k-1)*w
+        for s_,arm_ in (('left',armL),('right',armR)):
+            g=rings['arm_'+s_]; m=middle(q,g); k=around(here,g)/around(q,g); near=np.exp(-((q[:,1]-m[1])/16)**2)*np.clip(arm_*1.5-.25,0,1)
+            q[:,0]+=(q[:,0]-m[0])*(k-1)*near; q[:,2]+=(q[:,2]-m[2])*(k-1)*near
+            side_=(X>0) if s_=='left' else (X<0)
+            t_,c_=rings['thigh_'+s_],rings['calf_'+s_]; mt,mc=middle(q,t_),middle(q,c_)
+            kt,kc=around(here,t_)/around(q,t_),around(here,c_)/around(q,c_)
+            u=np.clip((q[:,1]-mc[1])/(mt[1]-mc[1]),0,1); cx,cz=mc[0]+(mt[0]-mc[0])*u,mc[2]+(mt[2]-mc[2])*u
+            legw=np.clip((mt[1]+7-q[:,1])/9,0,1)*np.clip((q[:,1]-10)/12,0,1)*side_*(1-arms).clip(0,1); k=kc+(kt-kc)*(u*u*(3-2*u))
+            q[:,0]+=(q[:,0]-cx)*(k-1)*legw; q[:,2]+=(q[:,2]-cz)*(k-1)*legw
+        q+=(around(here,rings['shoulders'])/around(q,rings['shoulders'])-1)*20*wide
+    return q
+keep=(1-ramp(Y,6.5,7.2))*(1-crotch)                  # the head stays the same person
+hands=1-np.clip((np.abs(X)-3.4)/.5,0,1)*arms; feet=ramp(P_all[:,1],8,16)
+legs=(1-smoothstep((P_all[:,1]-78)/16))*(1-arms).clip(0,1)
+masks={'fat_belly':(1-legs)*(1-arms).clip(0,1),'fat_arm':arms*hands,'fat_thigh':legs*feet}
+for sign_,q in (('+',soft),('-',hard)):
+    d=same_tape(q)-here
+    for n,w_ in masks.items(): morph[n+sign_]=(d*(w_*keep)[:,None])[order]
+    print(sign_,{n:round(float(around(here+d,rings[n])-around(here,rings[n])),1) for n in rings})
 tri=[]
 new={v:i for i,v in enumerate(order)}
 for f in G['body']+G['helper-l-eye']+G['helper-r-eye']:

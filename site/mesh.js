@@ -44,22 +44,10 @@ export async function loadBody() {
   const ring = (p, name) => tapeLoop(head.rings[name].map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
   const around = (p, name) => length(ring(p, name));
 
-  /* The muscle and weight of the whole model that come closest to the goal. */
-  function buildFor(goal, names) {
-    const made = q => { const p = rest.slice(); add(p, "muscle", q[0]); add(p, "weight", q[1]); return p; };
-    const miss = q => { const p = made(q); return [...names.map(n => around(p, n) / goal[n] - 1), .03 * q[0], .03 * q[1]]; };
-    let q = [0, 0];
-    for (let round = 0; round < 4; round++) {
-      const r = miss(q), a = miss([q[0] + .1, q[1]]).map((v, i) => (v - r[i]) * 10), b = miss([q[0], q[1] + .1]).map((v, i) => (v - r[i]) * 10);
-      const dot = (u, v) => u.reduce((t, x, i) => t + x * v[i], 0), aa = dot(a, a), bb = dot(b, b), ab = dot(a, b), ar = dot(a, r), br = dot(b, r), det = aa * bb - ab * ab;
-      q = [q[0] - (bb * ar - ab * br) / det, q[1] - (aa * br - ab * ar) / det].map(v => Math.max(-1.3, Math.min(1.3, v)));
-    }
-    return made(q);
-  }
-
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, natural) {
-    const names = Object.keys(goal), p = natural ? buildFor(goal, names) : rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+  function fit(goal, fat = {}) {
+    const names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+    for (const n in fat) add(p, n, fat[n]);           // the form first, the tape after it
     for (let round = 0; round < 12; round++) for (const n of names) {
       const gap = goal[n] - around(p, n);
       if (Math.abs(gap) < .02) continue;

@@ -49,6 +49,6 @@ function detail(p, shown, all, again) {
         el("p", { class: "sub" }, `${p.months} month${p.months > 1 ? "s" : ""}, ${p.weighins} weigh-ins${p === all.at(-1) ? ". Still open, so it can change" : ""}`)),
       el("div", { class: "picks" }, step("‹ Previous", -1), step("Next ›", 1))),
     el("div", { class: "facts" }, ...facts([
-      ["Total change", `${signed(p.change)} kg`], ["Month mean", `${kg(p.from_kg)} → ${kg(p.to_kg)} kg`],
+      ["Total change", `${signed(p.change)} kg`], ["Month mean adj.", `${kg(p.from_kg)} → ${kg(p.to_kg)} kg`],
       ["Per month", `${signed(p.per_month)} kg`], ["Per week", `${signed(weekly)}% of weight`]]))));
 }

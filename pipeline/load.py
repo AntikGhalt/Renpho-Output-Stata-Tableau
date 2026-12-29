@@ -2,6 +2,7 @@
 
 data/renpho.csv      one row per weigh-in on the Renpho scale
 data/girths.csv     one row per tape session, in cm (optional)
+data/thickness.csv  skinfolds in cm, typed in by hand; source is measured or imputed
 data/google_fit.csv  lowest weight per day before the Renpho scale (2014-2021)
 """
 from pathlib import Path
@@ -11,6 +12,7 @@ import pandas as pd
 DATA = Path(__file__).resolve().parent.parent / "data"
 RENPHO_CSV = DATA / "renpho.csv"
 GIRTHS_CSV = DATA / "girths.csv"
+THICKNESS_CSV = DATA / "thickness.csv"
 FIT_CSV = DATA / "google_fit.csv"
 
 # First day measured on the Renpho scale. Google Fit is used only before it.
@@ -88,6 +90,10 @@ def read_girths():
     if not GIRTHS_CSV.exists():
         return pd.DataFrame({"datetime": pd.to_datetime([])})
     return pd.read_csv(GIRTHS_CSV, parse_dates=["datetime"])
+
+
+def read_thickness():
+    return pd.read_csv(THICKNESS_CSV, parse_dates=["date"])
 
 
 def write_girths(frame):

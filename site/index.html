@@ -19,7 +19,7 @@
 
   <section class="card">
     <h2>Weight over time</h2>
-    <p class="sub">Choose the measures to show. Values in kg.</p>
+    <p class="sub">Values in kg. <a href="#m-month_mean" data-open="method">What is the adjusted mean?</a></p>
     <div class="legend" id="measures" role="group" aria-label="Measures"></div>
     <div class="chart" id="weight"></div>
   </section>
@@ -65,7 +65,15 @@
           <h2 id="parttitle">One body part over time</h2>
           <p class="sub" id="partsub"></p>
         </div>
+        <div class="picks" id="bodytools" hidden>
+          <button type="button" id="bodydouble">Double changes</button>
+          <button type="button" id="bodyedit">Edit</button>
+        </div>
+      </div>
+      <div class="controls">
         <div class="segmented" id="view" role="group" aria-label="View"></div>
+        <span class="bodypick" hidden><label>Date <select id="bodydate"></select></label></span>
+        <span class="bodypick" hidden><label>Compare with <select id="bodybase"></select></label></span>
       </div>
       <div id="partview">
         <div class="legend" id="parts" role="group" aria-label="Body part"></div>
@@ -74,23 +82,17 @@
         <p class="sub" id="partnote"></p>
       </div>
       <div id="bodyview" hidden>
-        <div class="controls">
-          <div class="legend dates" id="bodydates" role="group" aria-label="Date of the measurements"></div>
-          <label>Compare with <select id="bodybase"></select></label>
-          <label>Shape <select id="bodyscale"><option value="1">Real proportions</option><option value="2">Changes doubled</option></select></label>
-        </div>
         <div class="controls middle">
           <div class="segmented" id="bodymodel" role="group" aria-label="Model"></div>
-          <button type="button" id="bodyedit">Edit measurements</button>
           <div class="segmented" id="bodyturn" role="group" aria-label="Side of the body"></div>
+        </div>
+        <div id="editpanel" hidden>
+          <label id="allrow"><span>All measurements</span> <input type="range" id="allrange" min="-20" max="20" step="0.5" value="0"> <output id="alltext"></output></label>
+          <label id="foldrow"><span>3 thicknesses</span> <input type="range" id="foldrange" min="-100" max="100" step="2" value="0"> <output id="foldtext"></output></label>
+          <div class="hint"><span>Or drag any number. Nothing is saved.</span> <button type="button" id="editreset">↺ Reset all</button></div>
         </div>
         <div id="figure"></div>
         <div class="legend" id="bodykey"></div>
-        <div class="detail" id="editpanel" hidden>
-          <span>Drag a number left or right, or pull a tape line on the body. This is only a trial on your screen.</span>
-          <button type="button" id="editreset">↺ Reset all</button>
-        </div>
-        <div class="detail" id="bodydetail" aria-live="polite"></div>
         <p class="sub" id="bodynote"></p>
       </div>
     </section>
@@ -121,7 +123,7 @@
       <summary>Tape measurements table</summary>
       <div class="scroll"><table id="girths"></table></div>
     </details>
-    <details>
+    <details id="method">
       <summary>Methodology</summary>
       <div class="method">
         <h3>1. Data sources</h3>
@@ -131,16 +133,21 @@
         <h3>3. Weight measures</h3>
         <dl id="help"></dl>
         <p>Weeks follow the calendar year: week 1 starts on 1 January, and Sundays count with the week before.</p>
+        <p>"Smooth line" is a smoothing spline through the weekly minimums since October 2018. How much it bends is chosen by leaving out blocks of eight weeks and predicting them. "Simple model" describes the adjusted month means since October 2018 with a straight trend and one yearly wave, so only four numbers. <span id="modeltext"></span> The error bars are 95% confidence intervals of the fitted line, and allow for the similarity of neighbouring months (Newey-West, 12 lags). They show how sure the line is, not where a single month will fall. Both lines always use all the data, whatever period is shown. The model describes the past and is not a forecast.</p>
         <h3>4. Bulk and cut periods</h3>
-        <p>A turning point is a month whose mean is higher, or lower, than the three months on each side. Consecutive months between turning points form a period, and neighbouring periods that move in the same direction are joined. The change of a period is the difference between its last month and the last month of the period before. The most recent period is provisional, because later months can move its end.</p>
+        <p>A turning point is a month whose adjusted mean is higher, or lower, than the three months on each side. Consecutive months between turning points form a period, and neighbouring periods that move in the same direction are joined. The change of a period is the difference between its last month and the last month of the period before. The most recent period is provisional, because later months can move its end.</p>
         <h3>5. Comparison of years</h3>
-        <p>Both sides use the same calendar months. Comparisons of 12 months use the month mean. Shorter ones use the weekly minimum, matched by week from the start of the period, because three or six points would be too few. Averages and the difference use only months that have data on both sides. The figures at the top of the page compare the last 52 weeks with the 52 weeks before.</p>
+        <p>Both sides use the same calendar months. Comparisons of 12 months use the adjusted month mean. Shorter ones use the weekly minimum, matched by week from the start of the period, because three or six points would be too few. Averages and the difference use only months that have data on both sides. The figures at the top of the page compare the last 52 weeks with the 52 weeks before.</p>
         <h3>6. Body fat and muscle mass</h3>
         <p>The scale does not measure fat or muscle. It estimates them from electrical resistance and personal data. In a study of 15 devices against a laboratory method, the Renpho scale had a total error of 7.2 percentage points for the level of body fat, and 2.5 points for its change over 12 to 16 weeks (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10404482">study</a>).</p>
         <h3>7. Tape measurements</h3>
         <p>Sessions on the same day count as one, and the last value of each site is kept. Shoulders were measured in three ways: straight across (47 to 49 cm, until 2022), across with the tape rounded behind (57 and 58 cm, 2023), and all the way around (from December 2026). Older values are converted into the last way and marked as estimates. The second way is multiplied by 2.16, because on the same day it gives about 59 cm and the last way 127.3 cm. The first way is multiplied by 2.52. It was never taken together with another, so this factor assumes that shoulders and chest changed in proportion between December 2022 and March 2023. The error of the estimates is unknown and probably several centimetres. In a review of nine studies, the smallest waist change that one person can detect ranged from 0.7 to 9.2 cm (<a href="https://core-cms.cambridgecore.org/core/services/aop-cambridge-core/content/view/A92F39494EFCF5CE236AE42B9B229302/S1368980012002741a.pdf/measurement-error-of-waist-circumference-gaps-in-knowledge.pdf">review</a>). Differences of a few centimetres between two sessions are uncertain.</p>
-        <h3>8. Whole body figure</h3>
-        <p>The figures come from a general 3D body model of the open project MakeHuman (CC0 licence), not from a scan. Height is set to 1.78 m. For each session the model is reshaped until a tape around each site has the measured length. "Mannequin" and "2D drawing" change each site by itself. "Realistic" first looks for the overall build, in muscle and weight, that comes closest to all the measurements together, and then corrects each site. This gives more natural shapes, but the tape cannot tell muscle from fat, so the build is only a drawing choice. Face, hair, skin, posture and the exact place of fat or muscle belong to the model. With "Changes doubled", each site's distance from its average over all sessions is multiplied by two.</p>
+        <p>"High hip" is the tape line under the abdomen and above the widest part of the buttocks. In the Renpho app it is called "Custom".</p>
+        <h3>8. Skinfold thickness</h3>
+        <p>Three folds of skin and fat are pinched with a caliper: 2 cm beside the navel, on the back of the upper arm halfway down, and on the front of the thigh halfway down. A fold is a double layer. For arms and thighs, girth minus 3.14 times the fold estimates the girth of muscle and bone, and in a study with magnetic resonance girths corrected this way predicted muscle mass well (<a href="https://pubmed.ncbi.nlm.nih.gov/10966902/">study</a>). The belly fold does not measure the fat around the organs, so the abdomen has no such calculation. The values of 29 December 2026 are measured and shown with the tape session of the day before. The values of 1 October 2023 are imputed as half of them, not measured, and are marked with ≈.</p>
+        <h3>9. Whole body figure</h3>
+        <p>The figures come from a general 3D body model of the open project MakeHuman (CC0 licence), not from a scan. Height is set to 1.78 m. For each session the model is reshaped until a tape around each site has the measured length. "Stylized" and "Mannequin" use only the tape. "Realistic" also uses the three thicknesses: a larger fold makes that region soft, a smaller one makes it muscular, while every tape length stays the same. The belly fold shapes the trunk, the arm fold the arms and the thigh fold the legs. A session without folds takes the closest ones in time. The scale from soft to muscular is a drawing choice, not a measurement of body fat. A site that was not measured in a session shows a dash and is drawn from its closest value. High hip is drawn in proportion to abdomen and hips.</p>
+        <p>In "Edit", "3 thicknesses" multiplies the three folds by the same factor and leaves the tape as it is. "All measurements" changes body weight at the same mix of fat and muscle. The sites do not grow equally: in a study of adults, girth followed weight with a power of about 0.61 for arms and waist, 0.52 for thighs, 0.46 for hips and 0.36 for calves (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC2569934">study</a>). The other sites were not in that study and use 0.5, the value expected from geometry. "Double changes" needs a date to compare with, and draws twice the difference from that date. The numbers stay real.</p>
       </div>
     </details>
   </section>

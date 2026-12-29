@@ -83,6 +83,32 @@ def test_old_ways_of_measuring_shoulders_are_converted():
         "shoulders_old": [["2022-12-18", 49.0], ["2023-03-09", 58.0]]}
 
 
+def test_skinfolds_join_the_closest_tape_session():
+    girths = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:35", "2027-02-01 08:00"]), "waist": [95.5, 94.0],
+                           "custom": [95.9, 95.0], "custom_1": [np.nan, 2.85], "custom_2": [np.nan, 1.6]})
+    typed = pd.DataFrame({"date": pd.to_datetime(["2026-12-29"]), "abdomen": [3.0], "arm": [1.7], "thigh": [3.3], "source": ["measured"]})
+    out = build.folds(girths, typed)
+    assert out["abdomen"] == [["2026-12-28", 3.0, "measured", "2026-12-29"], ["2027-02-01", 2.85, "measured", "2027-02-01"]]
+    assert out["thigh"] == [["2026-12-28", 3.3, "measured", "2026-12-29"]]
+    assert set(build.tape(girths)) == {"waist", "high_hip"}
+
+
+def test_smooth_line_follows_the_trend_and_not_the_noise():
+    days = pd.date_range("2020-01-01", periods=200, freq="7D")
+    true = 80 + 3 * np.sin(np.arange(200) / 25)
+    noisy = true + np.random.default_rng(0).normal(0, .5, 200)
+    fit = build.smooth([[d.strftime("%Y-%m-%d"), v] for d, v in zip(days, noisy)])
+    assert np.sqrt(np.mean((np.array([p[1] for p in fit]) - true) ** 2)) < .25
+
+
+def test_simple_model_recovers_trend_and_season():
+    months = pd.date_range("2019-01-01", periods=96, freq="MS")
+    y = 75 + 1.5 * np.arange(96) / 12 + np.cos(2 * np.pi * np.arange(96) / 12) + np.random.default_rng(1).normal(0, .3, 96)
+    fit = build.simple_model([[d.strftime("%Y-%m-%d"), v] for d, v in zip(months, y)])
+    assert abs(fit["per_year"] - 1.5) < .1 and abs(fit["swing"] - 2) < .3
+    assert all(p[2] > 0 for p in fit["points"])
+
+
 def test_later_session_on_the_same_day_corrects_the_earlier_one():
     frame = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:19", "2026-12-28 00:35"]),
                           "hips": [95.9, 99.5], "waist": [95.5, np.nan], "shoulders": [47.0, 127.3]})

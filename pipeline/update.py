@@ -52,7 +52,7 @@ def main(argv=None):
         print(f"New weigh-ins: {added}")
     if sources:
         load.write_renpho(data)
-    build.build(data, load.read_fit(), load.read_girths())
+    build.build(data, load.read_fit(), load.read_girths(), load.read_thickness())
 
 
 if __name__ == "__main__":
