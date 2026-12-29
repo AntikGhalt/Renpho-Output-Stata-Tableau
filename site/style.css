@@ -134,7 +134,8 @@ svg text.strong { paint-order:stroke; stroke:var(--surface); stroke-width:3px; s
 #origin { display:flex; align-items:center; gap:6px; } #origin button { min-height:30px; padding:2px 10px; } #ahead #origintext { min-width:5.2em; min-height:0; text-align:center; color:var(--ink); }
 .chart .handle { cursor:ew-resize; outline:none; touch-action:none; } .chart .handle:focus-visible .grip { stroke:var(--ink); stroke-width:2.5; }
 #linkrow { display:flex; align-items:center; justify-content:center; gap:10px; min-height:36px; margin-top:6px; font-size:.875rem; color:var(--ink2); }
-#bodylink { display:inline-flex; align-items:center; gap:6px; min-width:88px; min-height:30px; padding:2px 10px; } #davinci { margin-left:auto; } #davinci, #editreset { min-height:30px; padding:2px 10px; white-space:nowrap; flex:none; }
+#bodylink { display:inline-flex; align-items:center; gap:6px; min-width:88px; min-height:30px; padding:2px 10px; }
+.acts { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; } #undo, #redo { width:34px; padding:0; display:grid; place-items:center; } .acts button { min-height:30px; padding:2px 10px; white-space:nowrap; flex:none; }
 /* Full screen. */
 .card { position:relative; } .expand { position:absolute; right:8px; bottom:8px; width:28px; min-height:28px; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--ink2); opacity:.7; } .expand:hover, .expand:focus-visible { opacity:1; background:var(--page); }
 #bulkcard, #tapecard { padding-bottom:42px; }
@@ -145,3 +146,16 @@ body.isfull { overflow:hidden; } .isfull .expand { display:none; }
 #ahead output#aheadtext { flex-basis:100%; }
 #fullbar button { white-space:nowrap; } #errors { max-width:640px; } #errors th { white-space:normal; vertical-align:bottom; }
 @media (max-width:640px) { .fullperiod .picks { display:none; } .hint { flex-wrap:wrap; } }
+/* On a wide screen: controls on the left, and the body on the whole height. */
+#fullbar { opacity:.99; }                          /* a solid bar over the canvas makes Chromium draw the body cut */
+#fullexit { width:36px; padding:0; display:grid; place-items:center; }
+@media (min-width:900px) {
+  #tapecard.full:has(#bodyview:not([hidden])) { display:grid; grid-template-columns:380px 1fr; grid-template-rows:repeat(7, auto) 1fr; column-gap:28px; padding-block:12px; }
+  #tapecard.full #bodyview:not([hidden]) { display:contents; } #tapecard.full #bodyview > *, #tapecard.full > * { grid-column:1; }
+  #tapecard.full #bodyview > #figure { grid-column:2; grid-row:1 / -1; margin:0 auto; align-self:center; }
+  #tapecard.full .controls { gap:8px; } #tapecard.full #bodytools { margin-left:0; }
+  #tapecard.full #editpanel label { grid-template-columns:1fr auto; gap:0 10px; min-height:52px; } #tapecard.full #editpanel input { grid-row:2; grid-column:1 / -1; } #tapecard.full #editpanel output { color:var(--ink2); }
+  #tapecard.full .hint { flex-wrap:wrap; margin-top:6px; } #tapecard.full .acts { margin-left:0; }
+  #tapecard.full #linkrow { justify-content:space-between; min-height:3em; }
+}
+@media (max-width:640px) { #tapecard.full .hint > span:first-child, #tapecard.full #partsub { display:none; } .acts { margin-left:0; } }

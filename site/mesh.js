@@ -77,14 +77,7 @@ export async function loadBody() {
   for (let i = head.eyes; i < count; i++) if (rest[i * 3] > 0) { eye[0] += rest[i * 3] / (count - head.eyes) * 2; eye[1] += rest[i * 3 + 1] / (count - head.eyes) * 2; eye[2] = Math.max(eye[2], rest[i * 3 + 2]); }
   const morphs = Object.fromEntries(Object.entries(head.morphs).map(([k, m]) => [k, { at: view(Uint16Array, m.at), by: view(Int16Array, m.by) }]));
 
-  // Neighbours on the skin, and how much each point belongs to the belly, back and hips.
-  const quads = view(Uint16Array, head.faces), seen = new Set(), ties = [], degree = new Uint8Array(count);
-  for (let f = 0; f < quads.length; f += 4) for (let k = 0; k < 4; k++) {
-    const a = quads[f + k], b = quads[f + (k + 1) % 4], key = Math.min(a, b) * 65536 + Math.max(a, b);
-    if (a !== b && !seen.has(key)) { seen.add(key); ties.push(a, b); degree[a]++; degree[b]++; }
-  }
-  const step = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const belt = Float32Array.from({ length: count }, (_, i) => (1 - Math.min(1, arm[i] / 60)) * step(72, 84, rest[i * 3 + 1]) * step(124, 114, rest[i * 3 + 1]));
+  const trunk = Float32Array.from({ length: count }, (_, i) => 1 - Math.min(1, arm[i] / 90));
 
   const add = (p, name, w, sign = 1) => {           // sign -1 takes the same morph away
     if (!w) return;
@@ -95,14 +88,46 @@ export async function loadBody() {
   const around = (p, name) => length(ring(p, name));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, soften = 0, from = rest, again = false } = {}) {
-    const names = Object.keys(goal), p = from.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+  function fit(goal, { amounts = {}, mix = {}, layer = null } = {}) {
+    const names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
     const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
       const { fat = 0, muscle = 0 } = mix[n] || {};
       add(p, n, k * (1 - fat - muscle), sign); add(p, n + "_fat", k * fat, sign); add(p, n + "_muscle", k * muscle, sign);
     };
+    const BELT = ["waist", "abdomen", "high_hip", "hips"], belt = layer != null && names.includes("waist");
+    /* With layers, the trunk under the chest grows as fat does: one field for belly and flanks, one for seat and hips.
+       Only what their mix leaves over is set level by level, by a smooth change of width. */
+    const wide = names => names.reduce((t, n) => t + around(p, n), 0), want = names => names.reduce((t, n) => t + goal[n], 0);
+    const grow = (field, pair, aim) => {
+      const gap = aim - wide(pair), before = wide(pair);
+      add(p, field, 1);
+      const gain = wide(pair) - before;
+      add(p, field, 1, -1);
+      const k = Math.max(-5, Math.min(9, gap / gain));
+      add(p, field, k);
+    };
+    const level = () => {
+      const at = BELT.map(n => { const r = ring(p, n), z = r.map(q => q[2]); return { y: r.reduce((t, q) => t + q[1], 0) / r.length, k: goal[n] / length(r) - 1, z: (Math.max(...z) + Math.min(...z)) / 2 }; }).reverse();
+      const knots = [{ ...at[0], y: at[0].y - 16, k: 0 }, ...at, { ...at[3], y: at[3].y + 15, k: 0 }];
+      for (let i = 0; i < count; i++) {
+        const y = p[i * 3 + 1];
+        if (!trunk[i] || y <= knots[0].y - 5 || y >= knots[5].y + 5) continue;
+        let k = 0, z = 0;                           // between the tapes, and evened out so that no edge shows
+        for (let d = -2; d <= 2; d += 2) {
+          const h = Math.max(knots[0].y, Math.min(knots[5].y - .01, y + d)); let j = 0; while (h >= knots[j + 1].y) j++;
+          const a = knots[j], b = knots[j + 1], u = (h - a.y) / (b.y - a.y);
+          k += (a.k + (b.k - a.k) * u) * trunk[i] / 3; z += (a.z + (b.z - a.z) * u) / 3;
+        }
+        p[i * 3] *= 1 + k; p[i * 3 + 2] += (p[i * 3 + 2] - z) * k;
+      }
+    };
+    if (belt) {
+      const aim = [["gain_belly", BELT.slice(0, 2)], ["gain_seat", BELT.slice(2)]].map(([f, pair]) => [f, pair, wide(pair) + (want(pair) - wide(pair)) * layer]);
+      for (let i = 0; i < 4; i++) for (const a of aim) grow(...a);
+    }
     for (let round = 0; round < 12; round++) for (const n of names) {
+      if (belt && BELT.includes(n)) { if (n === "waist") level(); continue; }
       const gap = goal[n] - around(p, n);
       if (Math.abs(gap) < .02) continue;
       put(n, w[n], -1);
@@ -112,15 +137,6 @@ export async function loadBody() {
       put(n, side, -1);
       w[n] = Math.max(-6, Math.min(9, side * (goal[n] - none) / gain));
       put(n, w[n]);
-    }
-    if (soften && !again) {                           // fat has no edges: even out the change on the trunk, then set the tape again
-      const d = p.map((v, i) => v - rest[i]);
-      for (let k = 0; k < 14; k++) {
-        const m = new Float32Array(d.length);
-        for (let e = 0; e < ties.length; e += 2) for (let c = 0; c < 3; c++) { m[ties[e] * 3 + c] += d[ties[e + 1] * 3 + c]; m[ties[e + 1] * 3 + c] += d[ties[e] * 3 + c]; }
-        for (let i = 0; i < count; i++) if (belt[i]) for (let c = 0; c < 3; c++) d[i * 3 + c] += .6 * soften * belt[i] * (m[i * 3 + c] / degree[i] - d[i * 3 + c]);
-      }
-      return fit(goal, { from: d.map((v, i) => v + rest[i]), again: true, mix });
     }
     return p;
   }
@@ -188,7 +204,12 @@ float under(vec3 r) {
   h += rear * line(x, .8) * smoothstep(96., 102., y) * smoothstep(150., 144., y) * (relief.y * (.16 + .09 * sin(y * 1.6)) - .4 * relief.x);
   h += rear * bone * .55 * (line(x - 7.5 - .12 * (y - 124.), 1.3) * smoothstep(121., 125., y) * smoothstep(141., 136., y));
   h += relief.y * .5 * smoothstep(1., 7., r.z) * line(y - 99.5 - .55 * (x - 13.), 1.2) * smoothstep(9., 12., x) * body_;             // hip bone
-  h -= relief.z * .13 * line(y - 128. + 1.1 * sqrt((r.z - 1.) * (r.z - 1.) + 6.), 2.4) * smoothstep(.45, .8, K.x) * smoothstep(118., 122., y);    // under the shoulder muscle
+  h -= relief.z * .2 * line(y - 127. + 1.1 * sqrt((r.z - 1.) * (r.z - 1.) + 6.), 2.4) * smoothstep(.45, .8, K.x) * smoothstep(118., 122., y);    // under the shoulder muscle
+  float arm_ = smoothstep(.5, .9, K.x), across = x - 22.6 - .42 * (128.5 - y);                      // biceps and triceps
+  h -= relief.z * arm_ * .27 * line(r.z + .3 - .06 * (128. - y), 1.6) * smoothstep(114., 119., y) * smoothstep(136., 130., y);
+  float shoe = smoothstep(-1.5, -4., r.z) * smoothstep(113., 116., y);                                                          // the triceps, like a horseshoe
+  h += relief.z * arm_ * .55 * shoe * line(sqrt(across * across + (y - 121.) * (y - 121.) * step(121., y) * .35) - 2.7, 1.3) * smoothstep(134., 128., y);
+  h -= relief.z * arm_ * .13 * line(r.z - 1.5 - .12 * (112. - y), 1.2) * smoothstep(96., 101., y) * smoothstep(114., 109., y);
   float leg = smoothstep(57., 62., y) * smoothstep(90., 80., y) * step(K.x, .5) * smoothstep(1., 7., r.z);
   h -= relief.w * .16 * leg * (line(x - 12.5 - .12 * (70. - y), 1.8) + line(x - 17.5 - .1 * (70. - y), 1.8));
   return h;

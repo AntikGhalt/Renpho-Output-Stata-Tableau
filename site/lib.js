@@ -85,7 +85,10 @@ export function lineChart(host, lines, opt) {
     f.svg.append(s("text", { x: (f.L + f.W - f.R) / 2, y: opt.height / 2, "text-anchor": "middle" }, opt.empty));
     return;
   }
-  const all = lines.flatMap(l => [...l.points, ...(l.next || [])]), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
+  // A faint line is only background: no band, no end value, and nothing in the box of values.
+  const faint = lines.filter(l => l.faint);
+  lines = lines.filter(l => !l.faint);
+  const all = [...lines, ...faint.map(l => ({ points: l.points.map(p => [p[0], p[1]]) }))].flatMap(l => [...l.points, ...(l.next || [])]), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
   const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times, opt.until || -Infinity)];
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
   const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
@@ -93,10 +96,11 @@ export function lineChart(host, lines, opt) {
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [];
   const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
-  for (const l of lines) {
+  for (const l of [...faint, ...lines]) {
     const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
-      fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(dash ? { "stroke-dasharray": dash } : {}) }));
+      fill: "none", stroke: l.color, "stroke-width": l.faint ? 1.5 : 2, "stroke-opacity": l.faint ? .4 : 1, "stroke-linejoin": "round", "stroke-linecap": "round", ...(dash ? { "stroke-dasharray": dash } : {}) }));
     draw(l.points, l.dash ? "6 5" : "");
+    if (l.faint) continue;
     if (l.next?.length) {                           // the forecast is dotted, with its last value
       draw(l.next, "1 5");
       const [t, v] = l.next.at(-1), cy = f.y(v);

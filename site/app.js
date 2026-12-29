@@ -168,21 +168,27 @@ function drawPeriod() {
     const said = then[id === "model" ? "simple" : id];
     return said.rows.map(([v, h], i) => [id === "model" ? monthStart(monthIndex(then.date) + i) + 14 * DAY : ms(said.start) + i * 365.25 / 24 * DAY, v, h]).filter(p => p[0] <= Math.min(+until, edge));
   };
-  const next = id => then ? open && months ? before(id) : [] : !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), p[1], p[2]]);
+  const ahead = id => then ? open && months ? before(id) : [] : !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), p[1], p[2]]);
+  const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
+  // The dotted part starts where the line ends. The adaptive forecast itself starts at the latest weight, so it reaches it after two weeks.
+  const next = id => {
+    const rows = ahead(id), end = known(id).at(-1), at = end && ms(end[0]) + (id === "model" ? 14 * DAY : 0);
+    return rows.length && end ? [[at, end[1], end[2]], ...rows.slice(id === "adaptive" ? 1 : 0).filter(p => p[0] > at)] : rows;
+  };
   $("origintext").textContent = then ? month(began) : "today";
   $("earlier").disabled = !past?.length || origin === 0;
   $("later").disabled = $("today").disabled = !then;
   const real = then && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
   $("aheadtext").textContent = !open ? (then ? "Outside the period shown" : "Choose a period that ends today to see it") : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
-    .map(([id, name]) => { const [, v, h] = next(id).at(-1); return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (${(v - h).toFixed(0)} to ${(v + h).toFixed(0)})`; }).join(", ") + (!then ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured");
+    .map(([id, name]) => { const [, v, h] = next(id).at(-1); return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (${(v - h).toFixed(0)} to ${(v + h).toFixed(0)})`; }).join(", ") + (!then ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
   // A month value stands in the middle of its month, so that it lines up with the weekly ones.
   const monthly = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
   measures();
   const fits = FITS.filter(f => shown.has(f[0]) && fitted(f[0]).length);
   const some = MEASURES.slice(0, 3).flatMap(m => cut(data.series[m[0]]).map(p => p[1]));
-  const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
-  lineChart($("weight"), [...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? monthly : cut)(data.series[id]) })),
+  lineChart($("weight"), [...(then ? fits.filter(f => f[0] !== "smooth").map(([id, name, color, dash]) => ({ name, color, dash, faint: true, points: (id === "model" ? monthly : cut)(fitted(id)) })) : []),
+    ...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? monthly : cut)(data.series[id]) })),
     ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id),
       points: (id === "model" ? monthly : cut)(known(id)) }))],
     { height: room($("weight"), 340), until: open && stop > last && months ? +furthest : 0,
@@ -212,7 +218,7 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
     .map(([id, name, help]) => el("div", { id: `m-${id}`, tabindex: -1 }, el("dt", {}, name), el("dd", {}, help))));
   const c = data.scale_check;
   $("scalenote").textContent = `Read these charts with care. In ${c.n.toLocaleString("en-GB")} weigh-ins since March 2021, body fat and muscle follow weight almost exactly (correlation ${Math.min(c.fat_corr, c.muscle_corr).toFixed(3)} or higher). `
-    + `${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. The charts therefore repeat the weight chart and cannot show whether a change was fat or muscle.`;
+    + `${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. Adding the date explains part of the little that is left: the typical distance from the value expected falls from ${c.fat_error[0]} to ${c.fat_error[1]} points for body fat and from ${c.muscle_error[0]} to ${c.muscle_error[1]} kg for muscle, about what rounding to 0.1 leaves (0.029). Age is probably the reason, because the scale uses it, but age and calendar time cannot be told apart here. The charts therefore repeat the weight chart and cannot show whether a change was fat or muscle.`;
   const m = data.model;
   if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and a single month typically lies about ${m.typical_error} kg from it.`;
   $("errors").tBodies[0].replaceChildren(...data.errors.map(e => el("tr", {}, ...[e.months, e.adaptive.toFixed(1), e.simple.toFixed(1), e.same.toFixed(1), `${e.adaptive_held}%`, `${e.simple_held}%`].map(t => el("td", {}, String(t))))));

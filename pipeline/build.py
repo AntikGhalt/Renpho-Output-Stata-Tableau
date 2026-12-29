@@ -207,7 +207,7 @@ def past_forecasts(weeks, months, ahead=AHEAD):
     Each forecast sees only the weights before its date, and estimates the model
     again from them. Rows are [expected weight, half width], one for each half
     month (adaptive) or month (simple). "line" is the model's line as it was on
-    that date, one point in about every four weeks.
+    that date with its 95% interval, the adaptive one thinned from the end so that its last point stays.
 
     The simple model takes its own errors for independent, so its band was too
     narrow. It is widened by how far earlier forecasts really missed: at each
@@ -229,9 +229,8 @@ def past_forecasts(weeks, months, ahead=AHEAD):
         missed += [(when, (truth[when] - v) / (h / 1.96)) for when, v, h in future if when in truth]
         adaptive = adaptive_model([p for p in weeks if p[0] < d], ahead=ahead)
         if adaptive:
-            thin = lambda points: [p[:2] for p in points[::-4][::-1]]
-            rows.append({"date": d, "adaptive": {"start": adaptive["forecast"][0][0], "rows": pair(adaptive["forecast"]), "line": thin(adaptive["points"])},
-                         "simple": {"rows": [[v, round(h * k, 2)] for v, h in pair(future)], "line": [p[:2] for p in simple["points"][::3]]}})
+            rows.append({"date": d, "adaptive": {"start": adaptive["forecast"][0][0], "rows": pair(adaptive["forecast"]), "line": adaptive["points"][::-4][::-1]},
+                         "simple": {"rows": [[v, round(h * k, 2)] for v, h in pair(future)], "line": simple["points"]}})
     return {"widen": round(widen([e for _, e in missed]), 2), "errors": _errors(rows, weeks, truth), "dates": rows}
 
 
@@ -267,7 +266,16 @@ def scale_check(scale):
     """How far body fat and muscle say anything that weight does not."""
     full = scale.dropna(subset=["body_fat_pct", "muscle_kg"])
     same = full.groupby("weight_kg")["body_fat_pct"].agg(["min", "max", "size"]).query("size > 1")
+    w = full["weight_kg"] - full["weight_kg"].mean()
+    years = (full["datetime"] - full["datetime"].iloc[0]).dt.days / 365.25
+
+    def left(column, *terms):                        # what a regression on these terms leaves unexplained (standard deviation)
+        x, y = np.column_stack([np.ones(len(full)), *terms]), full[column].to_numpy()
+        return round(float(np.std(y - x @ np.linalg.lstsq(x, y, rcond=None)[0])), 3)
+
     return {"n": len(full),
+            "fat_error": [left("body_fat_pct", w, w ** 2), left("body_fat_pct", w, w ** 2, years)],
+            "muscle_error": [left("muscle_kg", w, w ** 2), left("muscle_kg", w, w ** 2, years)],
             "fat_corr": round(float(full["weight_kg"].corr(full["body_fat_pct"])), 3),
             "muscle_corr": round(float(full["weight_kg"].corr(full["muscle_kg"])), 3),
             "repeated_weights": len(same),

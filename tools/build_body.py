@@ -116,9 +116,9 @@ def smoothstep(x): x=np.clip(x,0,1); return x*x*(3-2*x)
 for s_,k,sign in (('left','L',1),('right','R',-1)):
     c,d=J(f'upperleg01.{k}____head'),J(f'lowerleg01.{k}____head')
     t=((v-c)@(d-c))/((d-c)@(d-c)); away=v-(c+t[:,None]*(d-c)); away[:,1]=0
-    away[:,0]*=np.where(away[:,0]*sign<0,.65,1)          # less towards the other leg
     fade=smoothstep((t+.32)/.42)*(1-.72*smoothstep((t-.22)/.75))*(1-smoothstep((t-.95)/.4))*smoothstep(X*sign/.12)*torso
-    for q,z in (('+',1),('-',-1)): put(f'thigh_{s_}{q}',away*(fade*z*.12)[:,None])
+    for q,z,k in (('+',1,.65),('-',-1,.15)):             # less towards the other leg
+        a=away.copy(); a[:,0]*=np.where(a[:,0]*sign<0,k,1); put(f'thigh_{s_}{q}',a*(fade*z*.12)[:,None])
 for q,t in (('+','incr'),('-','decr')): put('shoulders'+q,posed(target(f'measure/measure-shoulder-dist-{t}')))
 # Rings the tape follows: where a plane through c, square to n, cuts the skin.
 def cut(c,n,mask):
@@ -234,18 +234,40 @@ f_=even(same_tape(here+apron)-here,2)*trunk_[:,None]; report('apron',f_); morph[
 # Where a longer tape goes. A site has its plain change, and two others: as fat and as muscle.
 def level(n): return middle(here,rings[n])[1]
 def grow(n,up,down,parts,trunk_=trunk_): return out*(sum(k*np.exp(-((h-level(n)-dy)/np.where(h<level(n)+dy,down,up))**2)*np.exp(-((angle-at)/w)**2) for at,w,k,dy in parts)*trunk_)[:,None]
-store('waist_fat',grow('waist',17,10,[(0,60,1.9,2),(100,48,2.3,0),(180,45,.8,0)]))
-store('abdomen_fat',grow('abdomen',8,7,[(0,55,2.2,0),(108,50,2.5,0),(180,45,.9,0)]))
-store('high_hip_fat',grow('high_hip',7,7,[(0,55,1.7,0),(108,55,2.7,0),(180,50,1.1,0)]),-grow('high_hip',7,7,[(0,60,1.1,0),(105,50,.75,0),(180,55,2.6,0)]))
-store('hips_fat',even(grow('hips',5.5,14,[(0,60,1.7,0),(95,50,.45,-1),(170,55,2.9,-1)],(1-arms).clip(0,1)*np.where(h>94,1,1-(1-smoothstep((np.abs(here[:,0])-5)/9))*ramp(-h,-96,-88))),6))
+# Fat grows as a layer: outward along the skin, thickest where men store it. Two fields, belly with flanks, and seat with hips.
+Q=np.array([f if len(f)==4 else f+[f[0]] for f in G['body']])
+skin_=np.zeros((N0,3)); cr=np.cross(here[Q[:,2]]-here[Q[:,0]],here[Q[:,3]]-here[Q[:,1]])
+for c in range(4): np.add.at(skin_,Q[:,c],cr)
+if (skin_*out[:N0]).sum()<0: skin_=-skin_
+skin_/=np.maximum(np.linalg.norm(skin_,axis=1,keepdims=True),1e-9)
+skin_=even(np.concatenate([skin_,np.zeros((len(here)-N0,3))]),10); skin_/=np.maximum(np.linalg.norm(skin_,axis=1,keepdims=True),1e-9)
+ax,az=np.abs(here[:,0]),here[:,2]
+def spot_(x,y,z,sx,up,down,sz): return np.exp(-((ax-x)/sx)**2-((h-y)/np.where(h>y,up,down))**2-((az-z)/sz)**2)
+def zone(y,up,down,at,wide_): return np.exp(-((h-y)/np.where(h>y,up,down))**2-((angle-at)/wide_)**2)
+trunkarm=(1-arms).clip(0,1)[:,None]
+inner=1-(1-smoothstep((ax-4)/7))*(1-smoothstep((h-84)/8))          # not between the legs
+def layer(t,n=5): return even(skin_*(t*inner)[:,None]*trunkarm,n)
+paunch=cm(posed(target('stomach/stomach-pregnant-incr')))
+belly_=.10*even(paunch,6)*trunkarm+layer(1.6*zone(107,17,15,0,62)+.75*zone(115,6.5,9,0,48)+1.85*zone(105.5,16,8,120,45)+.6*zone(107,18,9,180,42),5)
+belly_[:,1]-=.12*zone(103,9,8,0,60)*trunkarm[:,0]
+store('gain_belly',belly_)
+cleft=1-.8*np.exp(-(here[:,0]/2.4)**2)*(here[:,2]<0)
+seat_=even(skin_*(.8*np.exp(-((h-79)/9)**2-((ax-4.5)/5)**2)*trunkarm[:,0])[:,None],4)+layer(2.5*spot_(8.5,86.5,-8,9,9.5,6,10)*cleft+.3*spot_(10,77,-7,9,7,10,8)+.55*zone(87,13,22,100,48)+.55*zone(95,6,7,0,55)+.4*zone(97,9,9,140,45)*cleft,4)
+store('gain_seat',seat_)
+# Fat also fills the grooves of a lean body: the middle line under the navel, the small of the back, the top of the cleft.
+flat=np.concatenate([here[:N0],here[N0:]]); flat=even(flat,40)-here
+fill=np.exp(-((h-99.5)/5.5)**2-(here[:,0]/5)**2)*(here[:,2]>0)+np.clip(np.exp(-((h-107)/6)**2-(here[:,0]/14)**2)+np.exp(-((h-99)/5)**2-(here[:,0]/4)**2),0,1)*(here[:,2]<0)
+store('fill',even(flat*(fill*trunkarm[:,0])[:,None],2))
+print('gain peaks',np.linalg.norm(belly_,axis=1).max(),np.linalg.norm(seat_,axis=1).max())
 trunkarm=(1-arms).clip(0,1)[:,None]
 # Muscle grows as between the average and the muscular MakeHuman body, over the whole region and not in one bulge.
 power=(build(1.,.5,[])-here); power[:,1]*=.3; power[:,2]*=np.where((power[:,2]<0)&(h>105),.5,1)
 store('chest_muscle',.45*even(power,10)*trunkarm*np.exp(-((h-level('chest')-2)/20)**2)[:,None]+even(grow('chest',16,14,[(35,40,.8,3),(110,45,1.7,3),(165,40,.9,6)]),6)*trunkarm)
-store('chest_fat',.22*even((pose(base+gland*.42)-pose(base))*K,5)*trunkarm+even(grow('chest',14,24,[(0,50,.9,-2),(95,50,1.5,-3),(180,50,.7,0)]),4))
+store('chest_fat',.2*even((pose(base+gland*.42)-pose(base))*K,5)*trunkarm+layer(1.1*zone(125,13,20,40,45)+1.2*zone(122,14,18,110,45)+.6*zone(124,15,20,180,45),6))
 store('shoulders_muscle',even(power,8)*(np.exp(-((h-level('shoulders'))/13)**2)*(1-ramp(np.abs(here[:,0]),32,40)))[:,None]+.6*even(wide,30))
+biceps=build(.5,.5,limb('upperarm','muscle-incr')+[(a,.6*b) for a,b in limb('upperarm-shoulder','muscle-incr')]+limb('lowerarm','muscle-incr'))-here
 for n,w_ in (('arm',arms*hands),('thigh',legs*ramp(h,knee-14,knee+4)),('calf',legs*feet*(1-ramp(h,knee-6,knee+8)))):
-    d=even(power,10)*w_[:,None]
+    d=(even(power,10) if n!='arm' else .5*even(power,5)+even(biceps,3))*w_[:,None]
     if n=='thigh':                                   # front and back of the thigh, long towards the knee
         full=np.zeros_like(here)
         for s_ in ('left','right'):
