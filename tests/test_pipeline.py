@@ -117,9 +117,10 @@ def test_adaptive_model_follows_a_turn_and_widens_over_gaps():
     fit = build.adaptive_model(points)
     at = {p[0]: p for p in fit["points"]}
     end = at[points[-1][0]]
-    assert abs(end[1] - y[-1]) < .8 and fit["points"][-1][1] < end[1]
-    assert at[days[90].strftime("%Y-%m-%d")][2] > 1.5 * at[days[40].strftime("%Y-%m-%d")][2]
-    assert fit["points"][-1][2] > 2 * end[2]
+    assert end[1] < y.max() - 1.5 and abs(fit["forecast"][0][1] - y[-1]) < .8
+    assert at[days[90].strftime("%Y-%m-%d")][2] > 1.2 * at[days[40].strftime("%Y-%m-%d")][2]
+    wide = [p[2] for p in fit["forecast"]]
+    assert wide[-1] > wide[6] > wide[0] and len(wide) == 49
 
 
 def test_later_session_on_the_same_day_corrects_the_earlier_one():

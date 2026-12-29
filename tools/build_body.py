@@ -189,8 +189,22 @@ keep=(1-ramp(Y,6.5,7.2))*(1-crotch)                  # the head stays the same p
 hands=1-np.clip((np.abs(X)-3.4)/.5,0,1)*arms; feet=ramp(P_all[:,1],8,16)
 legs=(1-smoothstep((P_all[:,1]-78)/16))*(1-arms).clip(0,1)
 masks={'fat_belly':(1-legs)*(1-arms).clip(0,1),'fat_arm':arms*hands,'fat_thigh':legs*feet}
+# Where fat may show. The upper back, the top of the shoulders and the knees hold little of it in men,
+# and nothing measured holds them in place there, so the soft body changes them less.
+h=P_all[:,1]; behind=ramp(-(Z-.1),0,.5)
+knee=(J('lowerleg01.L____head')[1]-floor)*K
+calm=(1-.75*np.exp(-((h-knee-4)/9)**2)*(1-arms).clip(0,1))*(1-.85*ramp(h,128,142))*(1-.7*behind*ramp(h,104,116))
+# Fat on the chest: the difference between two breast shapes of the MakeHuman assets, small and low on the
+# front of the chest, made to fit the same tape as the rest.
+def cup(k): return target(f'breast/female-young-averagemuscle-maxweight-{k}cup-minfirmness')
+gland=cup('max')-cup('min')
+q=pose(base+gland*.42); q=(q-[0,floor,0])*K
+bust=(same_tape(q)-here)*(1-arms).clip(0,1)[:,None]
+morph['breast+']=(bust*keep[:,None])[order]; morph['breast-']=morph['breast+']*0
+print('breast',{n:round(float(around(here+bust,rings[n])-around(here,rings[n])),1) for n in rings},'forward cm',round(float((cm(gland*.42)[:,2]).max()),1),'at',h[np.argmax(gland[:,2])].round())
 for sign_,q in (('+',soft),('-',hard)):
     d=same_tape(q)-here
+    if sign_=='+': d*=calm[:,None]
     for n,w_ in masks.items(): morph[n+sign_]=(d*(w_*keep)[:,None])[order]
     print(sign_,{n:round(float(around(here+d,rings[n])-around(here,rings[n])),1) for n in rings})
 tri=[]

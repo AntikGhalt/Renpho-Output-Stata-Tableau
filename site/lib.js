@@ -50,8 +50,8 @@ export function frame(host, height, lo, hi, x0, x1, label) {
 }
 
 export function timeAxis(f, x0, x1) {
-  const years = (x1 - x0) / 31557600000, stepM = years > 7 ? 24 : years > 3 ? 12 : years > 1.5 ? 6 : 3;
-  const every = f.W < 520 ? stepM * 2 : stepM, d = new Date(x0);
+  const years = (x1 - x0) / 31557600000, stepM = years > 3 ? 12 : years > 1.5 ? 6 : 3;
+  const every = f.W < 520 && (years < 3 || years > 8) ? stepM * 2 : stepM, d = new Date(x0);
   let m = d.getUTCFullYear() * 12 + Math.ceil(d.getUTCMonth() / stepM) * stepM;
   m = Math.ceil(m / every) * every;
   for (; ; m += every) {
@@ -85,27 +85,32 @@ export function lineChart(host, lines, opt) {
     f.svg.append(s("text", { x: (f.L + f.W - f.R) / 2, y: opt.height / 2, "text-anchor": "middle" }, opt.empty));
     return;
   }
-  const all = lines.flatMap(l => l.points), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
+  const all = lines.flatMap(l => [...l.points, ...(l.next || [])]), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
   const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times)];
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
   const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [];
+  const ahead = lines.some(l => l.next?.length);
   for (const l of lines) {
     const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
       fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(dash ? { "stroke-dasharray": dash } : {}) }));
-    draw(l.points.filter(p => !(p[0] > l.until)), l.dash ? "6 5" : "");
-    if (l.points.at(-1)[0] > l.until) draw(l.points.filter(p => p[0] >= l.until), "1 5");   // after the last weigh-in
-    if (l.points[0].length > 2) {                   // the band of the 95% interval, under every line
-      const edge = way => l.points.map(p => `${f.x(p[0]).toFixed(1)},${f.y(p[1] + way * p[2]).toFixed(1)}`);
-      f.svg.insertBefore(s("path", { d: `M${edge(1).join("L")}L${edge(-1).reverse().join("L")}Z`, fill: l.color, "fill-opacity": .16 }), f.svg.firstChild);
+    draw(l.points, l.dash ? "6 5" : "");
+    if (l.next?.length) {                           // the forecast is dotted, with its last value
+      draw(l.next, "1 5");
+      const [t, v] = l.next.at(-1), cy = f.y(v);
+      if (ends.every(e => Math.abs(e - cy) > 13)) { ends.push(cy); f.svg.append(s("text", { x: f.x(t) + 6, y: cy + 4, class: "strong" }, opt.value(v))); }
+    }
+    for (const [points, ink] of [[l.points, .16], [l.next || [], .1]]) if (points[0]?.length > 2) {   // the bands of the 95% interval, under every line
+      const edge = way => points.map(p => `${f.x(p[0]).toFixed(1)},${f.y(p[1] + way * p[2]).toFixed(1)}`);
+      f.svg.insertBefore(s("path", { d: `M${edge(1).join("L")}L${edge(-1).reverse().join("L")}Z`, fill: l.color, "fill-opacity": ink }), f.svg.firstChild);
     }
     if (l.quiet) continue;
-    const p = l.points.findLast(p => !(p[0] > l.until)), cy = f.y(p[1]);
+    const p = l.points.at(-1), cy = f.y(p[1]);
     if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
-    if (ends.every(e => Math.abs(e - cy) > 13)) {
+    if (!ahead && ends.every(e => Math.abs(e - cy) > 13)) {
       ends.push(cy);
       f.svg.append(s("text", { x: f.x(p[0]) + 8, y: cy + 4, class: "strong" }, opt.value(p[1])));
     }
@@ -119,7 +124,8 @@ export function lineChart(host, lines, opt) {
     const t = stops[i], px = f.x(t), box = f.svg.getBoundingClientRect(), k = box.width / f.W;
     hair.setAttribute("x1", px); hair.setAttribute("x2", px); hair.setAttribute("visibility", "visible");
     // Each line shows its latest value at that date.
-    const rows = lines.map(l => [l, l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
+    const rows = lines.map(l => [l, l.next?.length && t >= l.next[0][0] ? l.next.filter(p => p[0] <= t).at(-1)
+      : ahead && t > l.points.at(-1)[0] + 31 * 864e5 ? null : l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
       .map(([l, p]) => [l.color, opt.value(p[1]) + (p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name]);
     showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows);
   };

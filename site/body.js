@@ -17,7 +17,8 @@ const FOLDS = {
   thigh_fold: { at: [1, 122], sites: ["thigh_left", "thigh_right"], part: "fat_thigh", ref: 60, mid: 1.73, most: 5 },
 };
 const FOLDED = Object.keys(FOLDS);
-const LEAN = -2.4, SOFT = 2;                        // beyond these the body stops looking like one
+// A fold moves the shape less and less, so that very large and very small ones still look like a body.
+const form = s => { const most = s > 0 ? 1.35 : 1.7; return most * Math.tanh(s / most); };
 const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
 const isFold = name => name in FOLDS;
 // How each girth follows body weight: girth grows as weight to this power (Heymsfield 2008); 0.5 where not studied.
@@ -25,10 +26,6 @@ const POWER = { arm: .615, waist: .615, abdomen: .615, high: .455, hips: .455, t
 const power = name => POWER[name.split("_")[0]] ?? .5;
 const MODELS = [["Stylized", 2], ["Mannequin", 0], ["Realistic", 1]];
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
-
-/* A chain, closed or broken. */
-const chain = whole => s("svg", { viewBox: "0 0 20 20", width: 16, height: 16, "aria-hidden": true },
-  s("path", { d: "M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.500a3.500 3.500 0 0 0-5-5l-1 1M11.500 8.500a3.500 3.500 0 0 0-5 0L4 11a3.500 3.500 0 0 0 5 5l1-1" + (whole ? "" : "M3 3l14 14"), fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round" }));
 
 export function makeBody(data, weightNear) {
   const days = [...new Set(Object.values(data.girths).flatMap(p => p.map(q => q[0])))].sort();
@@ -61,17 +58,23 @@ export function makeBody(data, weightNear) {
     const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), fat = {};
     if (model === 1 && folds) for (const [name, f] of Object.entries(FOLDS)) {
       const girth = f.sites.reduce((t, k) => t + goal[k], 0) / f.sites.length;
-      fat[f.part] = Math.max(LEAN, Math.min(SOFT, Math.log(size(name) / girth * f.ref / f.mid) / Math.log(f.most / f.mid)));
+      fat[f.part] = form(Math.log(size(name) / girth * f.ref / f.mid) / Math.log(f.most / f.mid));
     }
+    // In a soft trunk, fat also shows on the chest, and more of it when shoulders and chest are larger.
+    if (fat.fat_belly > 0) fat.breast = .8 * fat.fat_belly ** 1.5 * Math.max(.4, Math.min(1.8, 1 + 3 * ((goal.shoulders / 127 + goal.chest / 108) / 2 - 1)));
     return body.fit(goal, fat);
   }
 
   const options = () => [...days].reverse().map(d => el("option", { value: d }, day(ms(d))));
   $("bodydate").replaceChildren(...options());
   $("bodydate").value = date;
-  $("bodydate").onchange = () => { date = $("bodydate").value; if (edits) reset(); draw(); };
-  $("bodybase").replaceChildren(el("option", { value: "" }, "Nothing"), ...options());
-  $("bodybase").value = base;
+  $("bodydate").onchange = () => { date = $("bodydate").value; bases(); if (edits) reset(); draw(); };
+  function bases() {                                // a date is not compared with itself
+    if (base === date) { base = ""; twice = false; }
+    $("bodybase").replaceChildren(el("option", { value: "" }, "Nothing"), ...options().filter(o => o.value !== date));
+    $("bodybase").value = base;
+  }
+  bases();
   $("bodybase").onchange = () => { base = $("bodybase").value; if (!base) twice = false; draw(); };
   $("bodydouble").onclick = () => { twice = !twice; draw(); };
 
@@ -86,12 +89,9 @@ export function makeBody(data, weightNear) {
     reset();
     draw();
   };
-  // Sites that change together, by the same percentage, until they are unlinked.
-  const LINKS = [["Arms", ["arm_left", "arm_right"]], ["Thighs", ["thigh_left", "thigh_right"]], ["Calves", ["calf_left", "calf_right"]], ["Waist", ["waist", "abdomen", "high_hip", "hips"]]];
-  const linked = new Set(LINKS.map(l => l[0]));
-  const groupOf = name => LINKS.find(l => l[1].includes(name));
-  const others = name => groupOf(name)?.[1].filter(k => k !== name) || [];
-  const partners = name => linked.has(groupOf(name)?.[0]) ? others(name) : [];
+  // Sites that always change together, by the same percentage.
+  const LINKS = [["arm_left", "arm_right"], ["thigh_left", "thigh_right"], ["calf_left", "calf_right"], ["waist", "abdomen", "high_hip", "hips"]];
+  const partners = name => LINKS.find(l => l.includes(name))?.filter(k => k !== name) || [];
   let weight = 0, fold = 0;                         // where the two sliders are
   function reset() {
     if (edits) edits = {};
@@ -302,14 +302,6 @@ export function makeBody(data, weightNear) {
     $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fold;
     $("editpanel").hidden = !edits;
     $("foldrow").hidden = model !== 1 || !folds;
-    // One line about the selected site: what moves with it, and a button to change that.
-    const group = groupOf(site)?.[0], on = linked.has(group), names = others(site).map(k => siteName(k).toLowerCase());
-    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-    $("linktext").replaceChildren(el("b", {}, siteName(site)), on ? ` moves together with ${list}` : " moves alone");
-    $("linkset").style.visibility = group ? "" : "hidden";
-    $("linkset").title = group ? on ? `Move ${siteName(site).toLowerCase()} without ${list}` : `Move ${siteName(site).toLowerCase()} together with ${list}` : "";
-    $("linkset").replaceChildren(chain(!on), on ? "Unlink" : "Link");
-    $("linkset").onclick = () => { on ? linked.delete(group) : linked.add(group); controls(); paint(); };
     const kilos = weightNear(date), percent = Math.round((reach(fold) - 1) * 100);
     $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${signed(kilos * weight / 100, 1)}\u00a0kg)` : ""}` : "as measured";
     $("foldtext").textContent = percent ? `${signed(percent, 0)}%` : "as measured";

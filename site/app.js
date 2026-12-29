@@ -23,8 +23,8 @@ const PARTS = [
 const BASIC = ["month_max", "month_mean", "month_min"];
 const FITS = [
   ["smooth", "Smooth line", "var(--ink)", false, "A curve through the weekly minimums that follows bulks and cuts but not the noise of single weeks. It has no band, because it is only a clearer view of the data."],
-  ["model", "Simple model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months."],
-  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with the same trend and wave, in which recent weights count most. When weight changes direction the line turns with it, and the effect of old weights fades. The band is the 95% interval of the underlying weight: narrow where weigh-ins are frequent, wide where they are few. The dotted part is the expected path for the 13 weeks after the last weigh-in, if weight behaves as in the past."],
+  ["model", "Simple model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months. The dotted part is the forecast, and its wider band is for the mean of a single month."],
+  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast: it starts from your latest weight, and its band is for the lowest weight of a single week."],
 ];
 const TERMS = [
   ["bulk", "Bulk and cut", "Consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points."],
@@ -92,6 +92,7 @@ function table(inside) {
     el("tbody", {}, ...data.series.month_mean.map(p => p[0]).filter(inside).reverse().map(row)));
 }
 
+let months = 6;                                    // length of the forecast
 const fitted = id => id === "smooth" ? data.series.smooth : data[id]?.points || [];
 
 /* Open the definitions and light up one of them. A button on the left leads back to the chart. */
@@ -141,15 +142,22 @@ function drawPeriod() {
   const [from, to] = slider.get(), start = monthStart(from), stop = monthStart(to + 1);
   const inside = d => ms(d) >= start && ms(d) < stop;
   const cut = points => points.filter(p => inside(p[0])).map(p => [ms(p[0]), ...p.slice(1)]);
+  const last = ms(data.last.date), later = shown.has("model") || shown.has("adaptive"), open = later && stop > last;
+  $("ahead").hidden = !later;
+  $("aheadrange").disabled = !open;
+  const until = new Date(last); until.setUTCMonth(until.getUTCMonth() + months, 28);
+  const next = id => !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), p[1], p[2]]);
+  $("aheadtext").textContent = !open ? "Choose a period that ends today to see it" : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
+    .map(([id, name]) => { const [, v, h] = next(id).at(-1); return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (${(v - h).toFixed(0)} to ${(v + h).toFixed(0)})`; }).join(", ");
   // A month value stands in the middle of its month, so that it lines up with the weekly ones.
-  const months = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
+  const monthly = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
   measures();
   const fits = FITS.filter(f => shown.has(f[0]) && fitted(f[0]).length);
   const some = MEASURES.slice(0, 3).flatMap(m => cut(data.series[m[0]]).map(p => p[1]));
-  lineChart($("weight"), [...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? months : cut)(data.series[id]) })),
-    ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, until: id === "adaptive" ? ms(data.adaptive.last) : Infinity,
-      points: id === "adaptive" && stop > ms(data.last.date) ? data.adaptive.points.filter(p => ms(p[0]) >= start).map(p => [ms(p[0]), p[1], p[2]]) : (id === "model" ? months : cut)(fitted(id)) }))],
+  lineChart($("weight"), [...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? monthly : cut)(data.series[id]) })),
+    ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id),
+      points: (id === "model" ? monthly : cut)(fitted(id)) }))],
     { height: 340, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
@@ -179,6 +187,8 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
   if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and a single month typically lies about ${m.typical_error} kg from it.`;
   $("alldefs").onclick = () => define("all");
   new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting) $("back").hidden = true; }).observe($("weight"));
+  $("aheadrange").value = months;
+  $("aheadrange").oninput = () => { months = Number($("aheadrange").value); drawPeriod(); };
   tiles();
   slider = makeSlider(data, drawPeriod);
   compare = makeCompare(data);
