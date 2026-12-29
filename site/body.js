@@ -12,14 +12,14 @@ const SHAPED = Object.keys(SITES);
 const MODELS = [["Mannequin", 0], ["Realistic", 1], ["2D drawing", 2]];
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
-export function makeBody(data, openPart) {
+export function makeBody(data, openPart, weightNear) {
   const days = [...new Set(Object.values(data.girths).flatMap(p => p.map(q => q[0])))].sort();
   const maps = Object.fromEntries(Object.entries(data.girths).map(([k, p]) => [k, new Map(p)]));
   if (SHAPED.some(k => !maps[k])) return null;
   const mean = k => data.girths[k].reduce((t, p) => t + p[1], 0) / data.girths[k].length;
   // A site not measured on a day takes its closest measurement for the drawing.
   const near = (k, d) => maps[k].get(d) ?? [...data.girths[k]].sort((a, b) => Math.abs(ms(a[0]) - ms(d)) - Math.abs(ms(b[0]) - ms(d)))[0][1];
-  let date = days.at(-1), base = days.at(-2) || "", site = "waist", run = 0;
+  let date = days.at(-1), base = "", site = "waist", run = 0;
   let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, model = 0;
   let edits = null, before = base;                  // values being tried out, and the comparison to go back to
 
@@ -43,16 +43,14 @@ export function makeBody(data, openPart) {
     $("bodybase").value = base;
     draw();
   };
-  const change = v => {
-    const first = near(site, date);
-    if (!(v >= first * .6 && v <= first * 1.6)) return;
-    edits[site] = v; draw(true);
-  };
-  $("editrange").oninput = () => { $("editnumber").value = $("editrange").value; change(Number($("editrange").value)); };
-  $("editnumber").oninput = () => { $("editrange").value = $("editnumber").value; change(Number($("editnumber").value)); };
+  /* Try a value for one site; null puts the measured one back. */
+  function change(name, v) {
+    const first = near(name, date);
+    if (v == null || Math.abs(v - first) < .05) delete edits[name];
+    else edits[name] = Math.round(Math.max(first * .7, Math.min(first * 1.4, v)) * 10) / 10;
+    draw(true);
+  }
   $("editreset").onclick = () => { edits = {}; draw(); };
-  $("editsite").replaceChildren(...SHAPED.map(k => el("option", { value: k }, siteName(k))));
-  $("editsite").onchange = () => pick($("editsite").value);
 
   const canvas = el("canvas", { "aria-hidden": true }), labels = el("div", { class: "labels" });
   $("figure").replaceChildren(canvas, labels);
@@ -90,7 +88,7 @@ export function makeBody(data, openPart) {
     })(t0);
   }
   const at = to => Math.abs(Math.atan2(Math.sin(to - turn), Math.cos(to - turn))) < .02;
-  const views = () => $("bodyturn").replaceChildren(...VIEWS.filter(([name]) => model !== 2 || name !== "Side").map(([name, to]) => toggle(model === 2 ? `${name} and side` : name, at(to), () => { if (model === 2) { spin++; turn = to; paint(); } else face(to); views(); })));
+  const views = () => $("bodyturn").replaceChildren(...VIEWS.filter(([name]) => model !== 2 || name !== "Side").map(([name, to]) => toggle(name, at(to), () => { if (model === 2) { spin++; turn = to; paint(); } else face(to); views(); })));
 
   // The drawing shows the front or the back, and next to it the side that its right-hand labels belong to.
   const flat = (W, k) => {
@@ -126,6 +124,7 @@ export function makeBody(data, openPart) {
     if (drawn) gpu.draw(size, views, list.map(n => ({ loop: loops[n], on: n === site, site: n })), both, model);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
+    const undos = [];
     for (const name of list) {
       const side = sideOf(name, back), on = name === site, v = value(name), old = both ? maps[name].get(base) : null;
       const y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
@@ -139,29 +138,64 @@ export function makeBody(data, openPart) {
       g.append(s("text", { x, y: y - 1, "text-anchor": anchor }, siteName(name)),
         s("text", { x, y: y + 12, "text-anchor": anchor, class: "strong" }, text, s("tspan", { class: "delta" }, delta)));
       g.addEventListener("click", () => pick(name));
-      g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(name); } });
+      g.addEventListener("keydown", e => {
+        const by = edits && { ArrowLeft: -.5, ArrowDown: -.5, ArrowRight: .5, ArrowUp: .5 }[e.key];
+        if (by) { e.preventDefault(); site = name; change(name, (value(name) ?? near(name, date)) + by); }
+        else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(name); }
+      });
+      if (edits && edits[name] == null) {             // arrows show that the number can be dragged
+        const inner = side < 0 ? 78 : W - 78;
+        g.append(s("path", { d: `M${inner - 7},${y - 9}l-4,4l4,4M${inner - 1},${y - 9}l4,4l-4,4`, fill: "none", stroke: "var(--ink2)", "stroke-width": 1.5, "stroke-linecap": "round" }));
+      }
       svg.append(g);
+      if (edits?.[name] != null) {
+        const undo = s("g", { class: "undo", tabindex: 0, role: "button", "aria-label": `Reset ${siteName(name)}`, transform: `translate(${side < 0 ? 94 : W - 94},${y + 2})` },
+          s("circle", { r: 14, fill: "transparent" }), s("circle", { r: 10, fill: "var(--surface)", stroke: "var(--axis)" }),
+          s("path", { d: "M-4.2,-1.8A4.6,4.6 0 1 1 -4.4,1.6M-4.6,-5v3.4h3.4", fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round" }));
+        const back = () => { site = name; change(name, null); labels.querySelector(`[data-site=${name}]`).focus({ focusVisible: false }); };
+        undo.addEventListener("click", back);
+        undo.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); back(); } });
+        undos.push(undo);
+      }
     }
+    svg.append(...undos);
     labels.replaceChildren(svg);
     if (focus) svg.querySelector(`[data-site=${focus}]`)?.focus({ focusVisible: false });
   }
   function pick(name) { site = name; controls(); paint(); }
 
-  // Drag to turn; a tap on a tape line selects it.
+  /* The site whose tape line is closest to a point on the screen, and the side of it that was touched. */
+  function tapeAt(e, reach) {
+    const r = $("figure").getBoundingClientRect(), size = box(), px = e.clientX - r.left, py = e.clientY - r.top;
+    let best = null;
+    for (const w of size.views) for (const n of SHAPED) {
+      if (w.bare && n.startsWith("arm")) continue;
+      const seen = body.ring(drawn, n).map(q => project(q, size, w)), xs = seen.map(q => q[0]), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
+      if (far < reach && (!best || far < best.far)) best = { name: n, far, out: px < (Math.min(...xs) + Math.max(...xs)) / 2 ? -1 : 1 };
+    }
+    return best;
+  }
+
+  // Drag the body to turn it, or tap a tape line to select it. While editing, drag a number or a tape line to change it.
   $("figure").addEventListener("pointerdown", e => {
-    if (e.button || !drawn || e.target.closest(".site")) return;
-    const still = model === 2;
-    const x0 = e.clientX, y0 = e.clientY, from = turn;
+    if (e.button || !drawn || e.target.closest(".undo")) return;
+    const label = e.target.closest(".site")?.dataset.site, line = label ? null : tapeAt(e, edits ? 14 : 24), grab = edits && (label || line?.name);
+    if (label && !grab) return;
+    const x0 = e.clientX, y0 = e.clientY, from = turn, still = model === 2, first = grab && (value(grab) ?? near(grab, date)), out = label ? 1 : line?.out;
     let moved = false;
+    $("figure").setPointerCapture(e.pointerId);       // the labels are redrawn during the drag
     spin++;
-    const go = v => { if (Math.abs(v.clientX - x0) > 4) moved = true; if (moved && !still) { turn = from + (v.clientX - x0) / 110; paint(); } };
+    const go = v => {
+      const dx = v.clientX - x0;
+      if (Math.abs(dx) > 4) moved = true;
+      if (!moved) return;
+      if (grab) { site = grab; change(grab, first + dx * out * .12); }
+      else if (!still) { turn = from + dx / 110; paint(); }
+    };
     const end = v => {
       removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
       views();
-      if (moved || v.type !== "pointerup" || Math.abs(v.clientY - y0) > 6) return;
-      const r = $("figure").getBoundingClientRect(), size = box(), hits = [...labels.querySelectorAll(".site")].map(g => g.dataset.site)
-        .map(n => [n, Math.min(...size.views.flatMap(w => w.bare && n.startsWith("arm") ? [] : body.ring(drawn, n).map(q => { const [x, y] = project(q, size, w); return Math.hypot(x - v.clientX + r.left, y - v.clientY + r.top); })))]).sort((a, b) => a[1] - b[1]);
-      if (hits[0][1] < 24) pick(hits[0][0]);
+      if (!moved && v.type === "pointerup" && Math.abs(v.clientY - y0) <= 6 && (label || line)) pick(label || line.name);
     };
     addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   });
@@ -174,23 +208,20 @@ export function makeBody(data, openPart) {
     dates.scrollLeft = chosen.offsetLeft - dates.offsetLeft - dates.clientWidth / 2 + chosen.offsetWidth / 2;
     $("bodyedit").textContent = edits ? "Stop editing" : "Edit measurements";
     $("bodyedit").setAttribute("aria-pressed", !!edits);
+    $("figure").classList.toggle("editing", !!edits);
+    $("editreset").disabled = !edits || !Object.keys(edits).length;
     $("editpanel").hidden = !edits; $("bodydetail").hidden = !!edits;
     const both = compared(), v = value(site), old = both ? maps[site].get(base) : null;
-    if (edits) {
-      const first = near(site, date), now = v ?? first;
-      $("editsite").value = site;
-      $("editrange").min = Math.round(first * .75); $("editrange").max = Math.round(first * 1.3);
-      $("editrange").value = now; if (document.activeElement !== $("editnumber")) $("editnumber").value = now.toFixed(1);
-      $("editrange").setAttribute("aria-label", `${siteName(site)} in cm`);
-    }
     const key = (style, text) => el("span", { class: "item" }, el("span", { class: "key", style: "width:12px;height:12px;" + style }), text);
     $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--tone", "--flat"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
     const see = el("button", { type: "button" }, "See over time");
     see.onclick = () => openPart(site);
-    $("bodydetail").replaceChildren(el("b", {}, `${siteName(site)}: `), v == null ? `not measured on ${day(ms(date))}` : `${cm(site, v)} cm on ${day(ms(date))}`,
-      v != null && old != null ? `, ${signed(v - old, 1)} cm (${signed((v - old) / old * 100, 1)}%) compared with ${day(ms(base))}. ` : ". ", see);
+    $("bodydetail").replaceChildren(el("span", {}, el("b", {}, `${siteName(site)}: `), v == null ? `not measured on ${day(ms(date))}` : `${cm(site, v)} cm on ${day(ms(date))}`,
+      v != null && old != null ? `, ${signed(v - old, 1)} cm (${signed((v - old) / old * 100, 1)}%) compared with ${day(ms(base))}.` : "."), see);
+    const kg0 = both && weightNear(base), kg1 = both && weightNear(date);
     const extra = Object.keys(maps).filter(k => k.startsWith("custom") && maps[k].has(date)).map(k => `${siteName(k)}: ${maps[k].get(date).toFixed(1)} cm, not drawn because its place on the body is not recorded.`);
-    $("bodynote").textContent = edits ? "Only a trial on this screen. The saved measurements do not change." : [model === 2 ? "" : "Drag the body to turn it.",
+    $("bodynote").textContent = edits ? "" : [model === 2 ? "" : "Drag the body to turn it.",
+      kg0 && kg1 ? `Weight changed by ${signed(kg1 - kg0)} kg between the two dates.` : "",
       $("bodyscale").value === "2" ? "Shape changes are doubled so you can see them; the numbers are real." : "",
       guess("shoulders", date) ? `Shoulders were ${maps.shoulders_old.get(date).toFixed(1)} cm with the old method; ≈ marks the estimate in the new one.` : "", ...extra].filter(Boolean).join(" ");
   }

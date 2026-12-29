@@ -1,4 +1,4 @@
-import { $, el, s, ms, kg, signed, day, month, showTip, hideTip, monthIndex, monthStart, lineChart, siteName, toggle } from "./lib.js";
+import { $, el, s, ms, kg, signed, day, month, hideTip, monthIndex, monthStart, lineChart, siteName, toggle } from "./lib.js";
 import { makeSlider } from "./slider.js";
 import { drawPeriods } from "./periods.js";
 import { makeCompare } from "./compare.js";
@@ -29,53 +29,11 @@ function weightNear(d) {
   return near && near[0] <= 7 * 864e5 ? near[1] : null;
 }
 
-const old = d => data.girths.shoulders_old?.some(p => p[0] === d);      // shoulders converted from an old method
-function diffChart() {
-  const a = $("from").value, b = $("to").value, host = $("diff");
-  const rows = PARTS.flatMap(p => p[1]).filter(site => data.girths[site]).map(site => {
-    const at = new Map(data.girths[site]);
-    return { site, name: siteName(site), a: at.get(a), b: at.get(b) };
-  });
-  const both = rows.filter(r => r.a && r.b).map(r => ({ ...r, d: r.b - r.a }));
-  const skipped = rows.filter(r => !(r.a && r.b)).map(r => r.name);
-  const wa = weightNear(a), wb = weightNear(b);
-  $("diffnote").textContent = "Change in cm."
-    + (wa && wb ? ` Weight changed by ${signed(wb - wa)} kg between the same dates.` : "")
-    + (both.some(r => r.site === "shoulders") && [a, b].some(old) ? " Shoulders are partly estimated, because the way of measuring changed." : "")
-    + (both.length && skipped.length ? ` Not measured on both dates: ${skipped.join(", ")}.` : "");
-  if (!both.length) { host.replaceChildren(el("p", { class: "sub" }, "No body part was measured on both dates.")); return; }
-  const W = Math.max(280, host.clientWidth), L = 96, R = 52, H = 30, height = both.length * H + 8;
-  const lo = Math.min(0, ...both.map(r => r.d)), hi = Math.max(0, ...both.map(r => r.d)), room = lo < 0 ? 48 : 0;
-  const x = v => L + room + (v - lo) / (hi - lo || 1) * (W - L - R - room), cm = v => signed(v, 1);
-  const svg = s("svg", { viewBox: `0 0 ${W} ${height}`, height, role: "group", "aria-label": "Change of each body part in cm" });
-  both.forEach((r, i) => {
-    const y = 4 + i * H, up = r.d >= 0, w = Math.abs(x(r.d) - x(0)), c = Math.min(4, w), e = x(r.d), k = up ? 1 : -1;
-    const color = up ? "var(--s1)" : "var(--s8)";
-    const bar = s("path", { fill: color, d: `M${x(0)},${y + 5}H${e - k * c}Q${e},${y + 5} ${e},${y + 5 + c}V${y + 23 - c}Q${e},${y + 23} ${e - k * c},${y + 23}H${x(0)}Z` });
-    const hit = s("rect", { x: 0, y, width: W, height: H, fill: "transparent", tabindex: 0, role: "img", "aria-label": `${r.name}: ${r.a.toFixed(1)} to ${r.b.toFixed(1)} cm, ${cm(r.d)}` });
-    const tip = () => { const q = hit.getBoundingClientRect(); bar.setAttribute("opacity", ".8");
-      showTip(q.left + e * q.width / W, q.top + q.height / 2, r.name, [[color, cm(r.d) + " cm", signed(r.d / r.a * 100, 1) + "%"], ["var(--axis)", r.a.toFixed(1), day(ms(a))], ["var(--axis)", r.b.toFixed(1), day(ms(b))]]); };
-    const off = () => { bar.removeAttribute("opacity"); hideTip(); };
-    for (const v of ["pointerenter", "pointerdown", "focus"]) hit.addEventListener(v, tip);
-    for (const v of ["pointerleave", "blur"]) hit.addEventListener(v, off);
-    svg.append(s("text", { x: 0, y: y + 18 }, r.name), bar,
-      s("text", { x: e + k * 6, y: y + 18, "text-anchor": up ? "start" : "end", class: "strong" }, cm(r.d)), hit);
-  });
-  svg.append(s("line", { x1: x(0), x2: x(0), y1: 0, y2: height, stroke: "var(--axis)" }));
-  host.replaceChildren(svg);
-}
-
 function tapeSetup() {
   const days = [...new Set(Object.values(data.girths || {}).flatMap(p => p.map(q => q[0])))].sort();
   if (!days.length) return;
   $("tape").hidden = $("tapetable").hidden = false;
-  for (const id of ["from", "to"]) {
-    $(id).replaceChildren(...days.map(d => el("option", { value: d }, day(ms(d)))));
-    $(id).onchange = diffChart;
-  }
-  $("from").value = days.at(-2) || days[0];
-  $("to").value = days.at(-1);
-  body = makeBody(data, site => { part = PARTS.find(p => p[1].includes(site))[0]; view = "part"; tapeDraw(); });
+  body = makeBody(data, site => { part = PARTS.find(p => p[1].includes(site))[0]; view = "part"; tapeDraw(); }, weightNear);
   const sites = [...PARTS.flatMap(p => p[1]), "shoulders_old"].filter(k => data.girths[k]), maps = sites.map(k => new Map(data.girths[k]));
   $("girths").replaceChildren(
     el("thead", {}, el("tr", {}, ...["Date", ...sites.map(siteName)].map(t => el("th", { scope: "col" }, t)))),
@@ -84,12 +42,12 @@ function tapeSetup() {
 
 function tapeDraw() {
   if ($("tape").hidden) return;
-  diffChart();
   if (body) $("view").replaceChildren(...[["part", "One body part"], ["body", "Whole body"]].map(([id, name]) => toggle(name, view === id, () => { view = id; tapeDraw(); })));
   const whole = view === "body";
   $("partview").hidden = whole; $("bodyview").hidden = !whole;
   $("parttitle").textContent = whole ? "Whole body" : "One body part over time";
-  $("partsub").textContent = whole ? "Choose a date to change the shape, and a body part to see its numbers. Values in cm." : "All tape sessions. Values in cm." + (part === "Shoulders" && data.girths.shoulders_old ? " Before December 2026 they are estimates, converted from the old way of measuring." : "");
+  $("partsub").textContent = whole ? "Choose a date to change the shape, and a body part to see its numbers. Values in cm." : "All tape sessions. Values in cm.";
+  $("partnote").textContent = part === "Shoulders" && data.girths.shoulders_old ? "Values before December 2026 are estimates, converted from the old way of measuring." : "";
   if (whole) { body.draw(); return; }
   const parts = PARTS.filter(p => p[1].some(k => data.girths[k]));
   if (!parts.some(p => p[0] === part)) part = parts[0][0];

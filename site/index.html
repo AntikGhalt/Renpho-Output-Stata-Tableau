@@ -60,15 +60,6 @@
 
   <div id="tape" hidden>
     <section class="card">
-      <h2>Tape measurements: what changed</h2>
-      <p class="sub" id="diffnote"></p>
-      <div class="controls">
-        <label>From <select id="from"></select></label>
-        <label>To <select id="to"></select></label>
-      </div>
-      <div class="chart" id="diff"></div>
-    </section>
-    <section class="card">
       <div class="head">
         <div>
           <h2 id="parttitle">One body part over time</h2>
@@ -80,6 +71,7 @@
         <div class="legend" id="parts" role="group" aria-label="Body part"></div>
         <div class="chart" id="part"></div>
         <div class="legend" id="partkey"></div>
+        <p class="sub" id="partnote"></p>
       </div>
       <div id="bodyview" hidden>
         <div class="controls">
@@ -89,18 +81,16 @@
         </div>
         <div class="controls middle">
           <div class="segmented" id="bodymodel" role="group" aria-label="Model"></div>
-          <div class="segmented" id="bodyturn" role="group" aria-label="Side of the body"></div>
           <button type="button" id="bodyedit">Edit measurements</button>
+          <div class="segmented" id="bodyturn" role="group" aria-label="Side of the body"></div>
         </div>
         <div id="figure"></div>
         <div class="legend" id="bodykey"></div>
-        <div class="panel" id="editpanel" hidden>
-          <select id="editsite" aria-label="Body part"></select>
-          <input type="range" id="editrange" step="0.5">
-          <label><input type="number" id="editnumber" step="0.5" inputmode="decimal" aria-label="Value in cm"> cm</label>
-          <button type="button" id="editreset">Reset all</button>
+        <div class="detail" id="editpanel" hidden>
+          <span>Drag a number left or right, or pull a tape line on the body. This is only a trial on your screen.</span>
+          <button type="button" id="editreset">↺ Reset all</button>
         </div>
-        <p class="detail" id="bodydetail" aria-live="polite"></p>
+        <div class="detail" id="bodydetail" aria-live="polite"></div>
         <p class="sub" id="bodynote"></p>
       </div>
     </section>

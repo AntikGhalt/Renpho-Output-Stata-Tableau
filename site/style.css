@@ -80,14 +80,17 @@ h3 { font-size:.95rem; margin:0; }
 #figure canvas, #figure .labels { position:absolute; inset:0; } #figure svg { display:block; }
 .segmented button:not(:first-child):not(:last-child) { border-radius:0; margin-left:-1px; }
 .site { cursor:pointer; outline:none; } .site:focus-visible text.strong, .site:hover text.strong { text-decoration:underline; }
-.detail { margin:8px 0 0; } .detail button { margin-left:8px; }
+.detail { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin:8px 0 0; min-height:3em; } .detail button { flex:none; }
 [hidden] { display:none !important; }
 @media (max-width:760px) {
   .tiles { grid-template-columns:1fr 1fr; } .tile.hero { grid-column:1/-1; }
   .pair { grid-template-columns:1fr; gap:16px; }
 }
 button:disabled { opacity:.4; cursor:default; }
-.controls.middle { justify-content:center; } #bodyedit[aria-pressed=true] { background:var(--ink); color:var(--surface); border-color:var(--ink); }
-#editpanel { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; } #editpanel select { margin:0; } #editrange { flex:1 1 180px; min-height:36px; accent-color:var(--s1); }
-#editnumber { font:inherit; width:5.5em; min-height:36px; padding:4px 8px; color:var(--ink); background:var(--surface); border:1px solid var(--axis); border-radius:8px; }
+ #bodyedit[aria-pressed=true] { background:var(--ink); color:var(--surface); border-color:var(--ink); }
 @media (max-width:640px) { .controls .dates { flex-wrap:nowrap; overflow-x:auto; max-width:100%; padding-bottom:4px; } .dates button { flex:none; } .segmented button { padding:4px 9px; } }
+/* Text beside buttons gives way, so the buttons stay where they are. */
+.head { flex-wrap:nowrap; } .head > :first-child { flex:1; min-width:0; } .head > :not(:first-child) { flex:none; }
+#bodyedit { min-width:11.5em; } #cmpa, #cmpb { min-width:12.5em; }
+#figure.editing .site { cursor:ew-resize; } .undo { cursor:pointer; outline:none; } .undo:focus-visible circle { stroke:var(--ink); stroke-width:2; }
+@media (max-width:640px) { .head { flex-direction:column; align-items:stretch; } .head > :first-child { flex:none; } .period .head { align-items:stretch; } #editpanel, #bodydetail { min-height:4.5em; } .controls.middle { column-gap:8px; } }
