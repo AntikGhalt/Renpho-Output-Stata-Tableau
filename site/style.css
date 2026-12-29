@@ -143,7 +143,8 @@ svg text.strong { paint-order:stroke; stroke:var(--surface); stroke-width:3px; s
 body.isfull { overflow:hidden; } .isfull .expand { display:none; }
 .card.full { position:fixed; inset:0; z-index:10; margin:0; border:0; border-radius:0; overflow:auto; padding:16px max(16px, 3vw); } .card.fullperiod { position:fixed; inset:auto 0 0 0; z-index:11; margin:0; border-width:1px 0 0; border-radius:0; padding:8px max(16px, 3vw); }
 #tip { z-index:20; }
-#ahead output#aheadtext { flex-basis:100%; }
+#ahead output#aheadtext { flex-basis:100%; min-height:2.9em; }  /* the chart must not move when the text gets longer */
+@media (max-width:640px) { #ahead output#aheadtext { min-height:5.8em; } }
 #fullbar button { white-space:nowrap; } #errors { max-width:640px; } #errors th { white-space:normal; vertical-align:bottom; }
 @media (max-width:640px) { .fullperiod .picks { display:none; } .hint { flex-wrap:wrap; } }
 /* On a wide screen: controls on the left, and the body on the whole height. */

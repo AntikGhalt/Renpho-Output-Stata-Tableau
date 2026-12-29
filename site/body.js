@@ -19,7 +19,7 @@ const power = name => POWER[name.split("_")[0]] ?? .5;
 // The muscle slider: arms and thighs grow most, the belly almost not at all. These powers are a drawing choice.
 const MUSCLE = { neck: .3, shoulders: .38, chest: .33, arm: .6, thigh: .42, calf: .33, hips: .18, high: .04, waist: .03, abdomen: .02 };
 // The fat slider: the belly and the folds grow most, then the hips; neck, shoulders and calves little. Also a drawing choice.
-const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .42, thigh: .42, calf: .2, hips: .5, waist: .8, abdomen: .8, high: .68 };
+const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .42, thigh: .42, calf: .2, hips: .6, waist: .75, abdomen: .76, high: .71 };
 const FATFOLD = 1.5;
 const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
 /* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.

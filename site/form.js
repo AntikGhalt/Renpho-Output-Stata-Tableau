@@ -26,7 +26,7 @@ export function bodyForm(size) {
   }
   const wide = Math.max(0, Math.log((size("abdomen") + size("high_hip") + size("hips")) / 293)), top = (size("shoulders") / 127 + size("chest") / 108) / 2 - 1;
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
-  amounts.flank = squeeze(.75 * soft.belly, 1.2);
+  amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
   const roll = amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1); amounts.thin_face = .8 * amounts.thin_belly;

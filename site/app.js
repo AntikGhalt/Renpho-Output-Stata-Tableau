@@ -93,6 +93,7 @@ function table(inside) {
     el("tbody", {}, ...data.series.month_mean.map(p => p[0]).filter(inside).reverse().map(row)));
 }
 
+const DAY = 864e5;
 let months = 6;                                    // length of the forecast
 let past = null, origin = null;                    // earlier forecasts, and the one shown (null: from today)
 /* The forecasts of past dates are loaded the first time that somebody asks for a model. */
@@ -102,10 +103,54 @@ function loadPast() {
   fetch("past.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => { past = json.dates; drawPeriod(); }).catch(console.error);
 }
 function moveOrigin(i) {
+  glide = null; easing++;
   origin = i >= past.length ? null : Math.max(0, i);
   drawPeriod();
 }
-const DAY = 864e5;
+/* While the line is dragged, the chart moves between the forecasts of two months without steps. Released, it goes to the nearest month. */
+let glide = null, easing = 0, hold = null, held = "";
+const today = () => ({ date: data.last.date, later: 1, simple: { rows: data.model.forecast.map(p => p.slice(1)), line: data.model.points }, adaptive: { start: data.adaptive.forecast[0][0], rows: data.adaptive.forecast.map(p => p.slice(1)), line: data.adaptive.points } });
+const timed = (r, id) => r.timed?.[id] || r[id].rows.map((row, i) => [id === "simple" ? monthStart(monthIndex(r.date) + i + (r.later || 0)) + 14 * DAY : ms(r[id].start) + i * 365.25 / 24 * DAY, ...row]);
+function between(t) {
+  const all = [...past, today()], i = Math.max(0, Math.min(all.length - 2, all.findIndex(r => ms(r.date) > t) - 1)), [a, b] = [all[i], all[i + 1]];
+  const u = Math.max(0, Math.min(1, (t - ms(a.date)) / (ms(b.date) - ms(a.date)))), mix = (p, q) => p.map((v, k) => v + (q[k] - v) * u);
+  const out = { date: new Date(t).toISOString(), timed: {} };
+  for (const id of ["simple", "adaptive"]) {
+    const [p, q] = [timed(a, id), timed(b, id)], A = a[id].line, B = b[id].line, end = ms(A.at(-1)[0]);
+    out.timed[id] = p.slice(0, q.length).map((row, k) => mix(row, q[k]));
+    let k = 0;
+    const line = B.filter(x => ms(x[0]) < end).map(x => {
+      const at = ms(x[0]);
+      while (k < A.length - 2 && ms(A[k + 1][0]) < at) k++;
+      const w = Math.max(0, Math.min(1, (at - ms(A[k][0])) / (ms(A[k + 1][0]) - ms(A[k][0]))));
+      return [x[0], ...[1, 2].map(c => { const v = A[k][c] + (A[k + 1][c] - A[k][c]) * w; return v + (x[c] - v) * u; })];
+    });
+    line.push([new Date(end + (ms(B.at(-1)[0]) - end) * u).toISOString(), ...mix(A.at(-1).slice(1), B.at(-1).slice(1))]);
+    out[id] = { line };
+  }
+  return out;
+}
+const dateOf = i => ms(i == null ? data.last.date : past[i].date);
+function slide(t) {
+  easing++;
+  const [from, to] = slider.get();
+  glide = Math.max(dateOf(0), monthStart(from) + 2 * DAY, Math.min(t, dateOf(null), monthStart(to + 1) - 2 * DAY));
+  let best = null;
+  past.forEach((p, i) => { if (Math.abs(ms(p.date) - glide) < Math.abs(dateOf(best) - glide)) best = i; });
+  origin = best;
+  drawPeriod();
+}
+function settle() {
+  if (glide == null) return;
+  const id = ++easing, from = glide, to = dateOf(origin), t0 = performance.now(), quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  (function step(now) {
+    if (id !== easing) return;
+    const k = quick ? 1 : Math.min(1, Math.max(0, (now - t0) / 180));
+    glide = k < 1 ? from + (to - from) * (1 - (1 - k) ** 2) : null;
+    drawPeriod();
+    if (k < 1) requestAnimationFrame(step);
+  })(t0);
+}
 const fitted = id => id === "smooth" ? data.series.smooth : data[id]?.points || [];
 
 /* Open the definitions and light up one of them. A button on the left leads back to the chart. */
@@ -157,46 +202,51 @@ function drawPeriod() {
   const cut = points => points.filter(p => inside(p[0])).map(p => [ms(p[0]), ...p.slice(1)]);
   const last = ms(data.last.date), later = shown.has("model") || shown.has("adaptive");
   if (later) loadPast();
-  const then = origin == null ? null : past[origin], began = then ? ms(then.date) : last;
-  const open = later && (then ? began < stop && began > start : stop > last);
+  const said = later && data.model?.forecast && data.adaptive?.forecast ? origin == null ? today() : past[origin] : null;   // the month chosen
+  const then = glide != null || origin != null ? glide != null ? between(glide) : said : null;       // what is drawn: the same, or between two months
+  const began = then ? ms(then.date) : last;
+  const open = said && (then ? began < stop && began > start : stop > last);
   $("ahead").hidden = !later;
   $("aheadrange").disabled = !open;
-  const until = new Date(began); until.setUTCMonth(until.getUTCMonth() + months - (then ? 1 : 0), 28);
+  const until = new Date(ms(said?.date || data.last.date)); until.setUTCMonth(until.getUTCMonth() + months - (origin != null ? 1 : 0), 28);
   const furthest = new Date(last); furthest.setUTCMonth(furthest.getUTCMonth() + months, 28);
   const edge = stop > last ? +furthest : stop;
-  const before = id => {                            // what a model said on the chosen date
-    const said = then[id === "model" ? "simple" : id];
-    return said.rows.map(([v, ...h], i) => [id === "model" ? monthStart(monthIndex(then.date) + i) + 14 * DAY : ms(said.start) + i * 365.25 / 24 * DAY, v, ...h]).filter(p => p[0] <= Math.min(+until, edge));
-  };
-  const ahead = id => then ? open && months ? before(id) : [] : !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), ...p.slice(1)]);
   const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
   // The dotted part starts where the line ends. The adaptive forecast itself starts at the latest weight, so it reaches it after two weeks.
-  const next = id => {
-    const rows = ahead(id), end = known(id).at(-1), at = end && ms(end[0]) + (id === "model" ? 14 * DAY : 0);
-    return rows.length && end ? [[at, end[1], end[2], end[2] * .654, end[2] * .344], ...rows.slice(id === "adaptive" ? 1 : 0).filter(p => p[0] > at)] : rows;
+  const next = (id, r = then || said) => {
+    if (!open || !months) return [];
+    const kind = id === "model" ? "simple" : id, end = r[kind].line.at(-1), at = ms(end[0]) + (id === "model" ? 14 * DAY : 0);
+    const rows = [[at, end[1], end[2], end[2] * .654, end[2] * .344], ...timed(r, kind).slice(id === "model" ? 0 : 1, id === "model" ? months : months * 2 + 1).filter(p => p[0] > at)];
+    const out = rows.findIndex(p => p[0] > edge);
+    if (out < 1) return rows;
+    const [p, q] = [rows[out - 1], rows[out]], w = (edge - p[0]) / (q[0] - p[0]);        // it stops at the edge of the chart
+    return [...rows.slice(0, out), p.map((v, k) => v + (q[k] - v) * w)];
   };
-  $("origintext").textContent = then ? month(began) : "today";
+  $("origintext").textContent = origin == null ? "today" : month(ms(said.date));
   $("earlier").disabled = !past?.length || origin === 0;
-  $("later").disabled = $("today").disabled = !then;
-  const real = then && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
+  $("later").disabled = $("today").disabled = origin == null;
+  const real = origin != null && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
   $("aheadtext").textContent = !open ? (then ? "Outside the period shown" : "Choose a period that ends today to see it") : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
-    .map(([id, name]) => { const [, v, , wide, half] = next(id).at(-1), span = h => `${(v - h).toFixed(0)}–${(v + h).toFixed(0)}`; return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (50%: ${span(half)}, 80%: ${span(wide)})`; }).join(", ") + (!then ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
+    .map(([id, name]) => { const [, v, , wide, half] = next(id, said).at(-1), span = h => `${(v - h).toFixed(0)}–${(v + h).toFixed(0)}`; return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (50%: ${span(half)}, 80%: ${span(wide)})`; }).join(", ") + (!real ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
   // A month value stands in the middle of its month, so that it lines up with the weekly ones.
   const monthly = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
-  measures();
+  if (glide == null) measures();
   const fits = FITS.filter(f => shown.has(f[0]) && fitted(f[0]).length);
   const some = MEASURES.slice(0, 3).flatMap(m => cut(data.series[m[0]]).map(p => p[1]));
-  lineChart($("weight"), [...(then ? fits.filter(f => f[0] !== "smooth").map(([id, name, color, dash]) => ({ name, color, dash, faint: true, points: (id === "model" ? monthly : cut)(fitted(id)) })) : []),
+  // The scale stays still while the forecasts of past dates change.
+  const key = [from, to, months, ...shown].join(); if (key !== held || !then) { hold = null; held = key; }
+  hold = lineChart($("weight"), [...(then ? fits.filter(f => f[0] !== "smooth").map(([id, name, color, dash]) => ({ name, color, dash, faint: true, points: (id === "model" ? monthly : cut)(fitted(id)) })) : []),
     ...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? monthly : cut)(data.series[id]) })),
     ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id),
       points: (id === "model" ? monthly : cut)(known(id)) }))],
-    { height: room($("weight"), 340), until: open && stop > last && months ? +furthest : 0,
-      mark: later && past?.length && began > start && began < Math.max(stop, last + 1) ? { at: began, now: origin ?? past.length, most: past.length, text: then ? `Forecast from ${month(began)}` : "Drag to an earlier date",
+    { height: room($("weight"), 340), until: open && months ? edge : 0, hold,
+      mark: later && past?.length && began > start && began < Math.max(stop, last + 1) ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",
         step: by => { moveOrigin((origin ?? past.length) + by); $("weight").querySelector(".handle")?.focus(); },
-        move: t => { const i = past.findIndex(p => ms(p.date) > t - 15 * DAY); const to = i < 0 || t > last - 10 * DAY ? past.length : i; if (to !== (origin ?? past.length)) moveOrigin(to); } } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
+        move: slide, drop: settle } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
+  if (glide != null) return;                        // nothing else depends on the date being dragged
   drawPeriods(data.periods, from, to);
   if ($("composition").open) {
     const fatNow = cut(data.body.body_fat_pct), span = fatNow.length ? `${month(fatNow[0][0])} – ${month(fatNow.at(-1)[0])}` : "";

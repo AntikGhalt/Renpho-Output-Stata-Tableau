@@ -91,7 +91,8 @@ export function lineChart(host, lines, opt) {
   const all = [...lines, ...faint.map(l => ({ points: l.points.map(p => [p[0], p[1]]) }))].flatMap(l => [...l.points, ...(l.next || [])]), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
   const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times, opt.until || -Infinity)];
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
-  const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
+  const lo = Math.min(Math.min(...vals) - pad, opt.hold?.lo ?? Infinity), hi = Math.max(Math.max(...vals) + pad, opt.hold?.hi ?? -Infinity);
+  const f = frame(host, opt.height, lo, hi, x0, x1, opt.label);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [];
@@ -151,6 +152,7 @@ export function lineChart(host, lines, opt) {
     const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (go) { e.preventDefault(); read(Math.max(0, Math.min(stops.length - 1, at + go))); }
   });
+  return { lo, hi };
 }
 
 /* A line across the chart that can be dragged: the day from which the forecast starts. */
@@ -169,7 +171,8 @@ function handle(f, mark, x0, x1) {
     const box = f.svg.getBoundingClientRect(), gap = f.x(mark.at) - (e.clientX - box.left) * f.W / box.width;
     let wait = 0, x = 0;
     const go = v => { x = v.clientX; wait ||= requestAnimationFrame(() => { wait = 0; mark.move(x0 + ((x - box.left) * f.W / box.width + gap - f.L) / (f.W - f.L - f.R) * (x1 - x0)); }); };
-    const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); };
+    const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); cancelAnimationFrame(wait); mark.drop(); };
+    f.svg.parentNode.setPointerCapture(e.pointerId);   // the chart is drawn again during the drag, its place stays
     addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   });
   g.addEventListener("keydown", e => {

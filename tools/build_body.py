@@ -227,14 +227,14 @@ bust=even(bust,9)*1.15; morph['breast+']=(bust*keep[:,None])[order]
 cz=float(np.mean([middle(here,rings[n])[2] for n in ('abdomen','high_hip')])); px,pz=here[:,0],here[:,2]-cz
 angle=np.degrees(np.arctan2(np.abs(px),pz)); out=np.stack([px,0*px,pz],1)/np.maximum(np.hypot(px,pz),1e-6)[:,None]
 def bump(level,down,up,at,wide_): return np.exp(-((h-level)/np.where(h<level,down,up))**2)*np.exp(-((angle-at)/wide_)**2)*trunk_
-flank=out*(bump(105,6,15,118,48)*3.4)[:,None]; flank[:,1]-=bump(103,6,12,112,42)*1.0
+flank=out*(bump(102.8,6.5,7,102,44)*4.0)[:,None]; flank[:,1]-=bump(101.5,5,7,102,42)*1.6
 f_=even(same_tape(here+flank)-here,4)*trunk_[:,None]; report('flank',f_); morph['flank+']=(f_*keep[:,None])[order]
 # Soft fat also folds and hangs: a lower roll over the waistband, a crease through the navel with a smaller roll over it, and the same at the sides.
 def band(y,up,down,at,wide_): return np.exp(-((h-y)/np.where(h>y,up,down))**2-((angle-at)/wide_)**2)*trunk_
 low=band(100.6,5,2.6,0,72); side_=band(102,5,4,118,38)
 ax=np.abs(here[:,0])
 roll=out*(3.6*band(101.5,5,3.4,0,70)-1.1*band(95.6,1.6,2.4,0,72)-1.1*band(107.4+.014*np.minimum(ax,16)**2,1.6,1.6,0,42)+1.*band(113.5,4,3.5,0,55)
-          +1.6*side_-.2*band(96.2,2,2.5,118,38)-.9*band(109.6+.25*(here[:,2]+2).clip(-9,0),1.7,1.7,115,26)+.8*band(114.5,4,3.5,118,32))[:,None]
+          +2.4*side_-.2*band(96.2,2,2.5,118,38)-.9*band(109.6+.25*(here[:,2]+2).clip(-9,0),1.7,1.7,115,26)+.8*band(114.5,4,3.5,118,32))[:,None]
 hang=band(101.5,5,3.9,0,60); roll[:,1]-=6.6*hang*(1-.22*band(99.2,1.8,1.8,0,34))+2.4*side_
 roll=even(roll,2); report('roll',roll); morph['roll+']=(roll*keep[:,None])[order]
 # Where a longer tape goes. A site has its plain change, and two others: as fat and as muscle.
@@ -254,16 +254,16 @@ trunkarm=(1-arms).clip(0,1)[:,None]
 inner=1-(1-smoothstep((ax-4)/7))*(1-smoothstep((h-84)/8))          # not between the legs
 def layer(t,n=5): return even(skin_*(t*inner)[:,None]*trunkarm,n)
 paunch=cm(posed(target('stomach/stomach-pregnant-incr')))
-belly_=.10*even(paunch,6)*trunkarm+layer(1.6*zone(107,17,15,0,62)+.75*zone(115,6.5,9,0,48)+1.85*zone(105.5,16,8,120,45)+.6*zone(107,18,9,180,42),5)
+belly_=.105*even(paunch,6)*trunkarm+layer(1.5*zone(107,17,15,0,62)+.55*zone(115,6.5,9,0,48)+2.0*zone(104.5,14,9,106,46)+.55*zone(118,8,7,98,46)+.75*zone(107,18,9,180,42),5)
 belly_[:,1]-=.12*zone(103,9,8,0,60)*trunkarm[:,0]
 store('gain_belly',belly_)
 cleft=1-.8*np.exp(-(here[:,0]/2.4)**2)*(here[:,2]<0)
 # The seat: on each side a dome with a clear lower edge (the fold over the thigh), widest at the level of the hip tape.
 def dome(x,y,left,right,up,down,p): r=np.hypot((ax-x)/np.where(ax<x,left,right),(h-y)/np.where(h>y,up,down)); return (1-r**2).clip(0,1)**p*(here[:,2]<0)
 seat_=np.zeros_like(here); cheek=dome(6.4,90.3,6.4,10.6,13,8.2,.65)
-seat_[:,2]=-2.9*cheek; seat_[:,0]=np.sign(here[:,0])*.35*cheek*(ax-6)/4
+seat_[:,2]=-2.15*cheek; seat_[:,0]=np.sign(here[:,0])*.35*cheek*(ax-6)/4
 close_=np.zeros_like(here); close_[:N0,0]=(-here[:,0]*.16*np.exp(-(ax/7)**2-((h-82)/np.where(h>82,3,5))**2)*trunkarm[:,0])[:N0]
-seat_=even(seat_*trunkarm,2)+even(skin_*(.8*spot_(7.5,80,-8,6,4,6,8)*trunkarm[:,0])[:,None],3)+.5*even(cm(posed(target('buttocks/buttocks-volume-incr'))),1)*trunkarm*(here[:,2]<0)[:,None]+even(close_,2)+layer(.75*zone(89,12,12,95,42)+.55*zone(95,6,7,0,55)+.35*zone(98,9,8,140,45)*cleft,4)
+seat_=even(seat_*trunkarm,2)+even(skin_*(.8*spot_(7.5,80,-8,6,4,6,8)*trunkarm[:,0])[:,None],3)+.3*even(cm(posed(target('buttocks/buttocks-volume-incr'))),1)*trunkarm*(here[:,2]<0)[:,None]+even(close_,2)+layer(2.3*zone(90,13,15,95,48)+.5*zone(95,6,7,0,55)+.7*zone(97,10,9,135,45)*cleft,4)
 store('gain_seat',seat_,-even(seat_,14))     # less of it leaves no step on the thigh
 # Fat also fills the grooves of a lean body: the middle line under the navel, the small of the back, the top of the cleft.
 flat=np.concatenate([here[:N0],here[N0:]]); flat=even(flat,40)-here
