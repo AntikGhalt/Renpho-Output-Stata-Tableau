@@ -17,12 +17,18 @@ const FOLDS = {
   thigh_fold: { at: [1, 122], sites: ["thigh_left", "thigh_right"], part: "fat_thigh", ref: 60, mid: 1.73, most: 5 },
 };
 const FOLDED = Object.keys(FOLDS);
+const LEAN = -2.4, SOFT = 2;                        // beyond these the body stops looking like one
+const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
 const isFold = name => name in FOLDS;
 // How each girth follows body weight: girth grows as weight to this power (Heymsfield 2008); 0.5 where not studied.
 const POWER = { arm: .615, waist: .615, abdomen: .615, high: .455, hips: .455, thigh: .52, calf: .355 };
 const power = name => POWER[name.split("_")[0]] ?? .5;
 const MODELS = [["Stylized", 2], ["Mannequin", 0], ["Realistic", 1]];
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
+
+/* A chain, closed or broken. */
+const chain = whole => s("svg", { viewBox: "0 0 20 20", width: 16, height: 16, "aria-hidden": true },
+  s("path", { d: "M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.500a3.500 3.500 0 0 0-5-5l-1 1M11.500 8.500a3.500 3.500 0 0 0-5 0L4 11a3.500 3.500 0 0 0 5 5l1-1" + (whole ? "" : "M3 3l14 14"), fill: "none", stroke: "currentColor", "stroke-width": 1.7, "stroke-linecap": "round" }));
 
 export function makeBody(data, weightNear) {
   const days = [...new Set(Object.values(data.girths).flatMap(p => p.map(q => q[0])))].sort();
@@ -55,7 +61,7 @@ export function makeBody(data, weightNear) {
     const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), fat = {};
     if (model === 1 && folds) for (const [name, f] of Object.entries(FOLDS)) {
       const girth = f.sites.reduce((t, k) => t + goal[k], 0) / f.sites.length;
-      fat[f.part] = Math.max(-1.3, Math.min(1.4, Math.log(size(name) / girth * f.ref / f.mid) / Math.log(f.most / f.mid)));
+      fat[f.part] = Math.max(LEAN, Math.min(SOFT, Math.log(size(name) / girth * f.ref / f.mid) / Math.log(f.most / f.mid)));
     }
     return body.fit(goal, fat);
   }
@@ -80,6 +86,12 @@ export function makeBody(data, weightNear) {
     reset();
     draw();
   };
+  // Sites that change together, by the same percentage, until they are unlinked.
+  const LINKS = [["Arms", ["arm_left", "arm_right"]], ["Thighs", ["thigh_left", "thigh_right"]], ["Calves", ["calf_left", "calf_right"]], ["Waist", ["waist", "abdomen", "high_hip", "hips"]]];
+  const linked = new Set(LINKS.map(l => l[0]));
+  const groupOf = name => LINKS.find(l => l[1].includes(name));
+  const others = name => groupOf(name)?.[1].filter(k => k !== name) || [];
+  const partners = name => linked.has(groupOf(name)?.[0]) ? others(name) : [];
   let weight = 0, fold = 0;                         // where the two sliders are
   function reset() {
     if (edits) edits = {};
@@ -87,11 +99,12 @@ export function makeBody(data, weightNear) {
   }
   /* Multiply some of the values on screen; the ones changed by hand keep their change. */
   function scale(names, factor) {
-    for (const k of names) {
-      const first = near(k, date), v = (edits[k] ?? first) * factor(k);
-      if (Math.abs(v / first - 1) < .0012) delete edits[k]; else edits[k] = v;
-    }
+    for (const k of names) multiply(k, factor(k));
     draw(true);
+  }
+  function multiply(k, by) {
+    const first = near(k, date), v = (edits[k] ?? first) * by;
+    if (Math.abs(v / first - 1) < .0012) delete edits[k]; else edits[k] = v;
   }
   $("allrange").oninput = () => {
     const w = Number($("allrange").value), by = (1 + w / 100) / (1 + weight / 100);
@@ -99,16 +112,18 @@ export function makeBody(data, weightNear) {
     scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** power(k));
   };
   $("foldrange").oninput = () => {
-    const f = Number($("foldrange").value), by = 3 ** ((f - fold) / 100);
+    const f = Number($("foldrange").value), by = reach(f) / reach(fold);
     fold = f;
     scale(FOLDED, () => by);
   };
   /* Try a value for one site; null puts the measured one back. */
   function change(name, v) {
-    const first = near(name, date);
+    const first = near(name, date), from = edits[name] ?? first;
+    if (v == null) for (const k of partners(name)) delete edits[k];
     if (v == null || Math.abs(v - first) < (isFold(name) ? .025 : .05)) delete edits[name];
     else if (isFold(name)) edits[name] = Math.round(Math.max(.2, Math.min(8, v)) * 20) / 20;
     else edits[name] = Math.round(Math.max(first * .7, Math.min(first * 1.4, v)) * 10) / 10;
+    if (v != null) for (const k of partners(name)) multiply(k, (edits[name] ?? first) / from);
     draw(true);
   }
   $("editreset").onclick = () => { reset(); draw(); };
@@ -200,7 +215,7 @@ export function makeBody(data, weightNear) {
       const thick = isFold(name), low = thick ? 12 : 0, y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
       const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
-        s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, rx: 5, fill: on ? "var(--ink)" : "transparent", "fill-opacity": .08 }));
+        s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, rx: 5, fill: on || edits && partners(site).includes(name) ? "var(--ink)" : "transparent", "fill-opacity": on ? .1 : .05 }));   // linked sites are lit faintly
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
       if (thick && drawn && !(back && name !== "arm_fold")) {   // belly and thigh folds are on the front
         const [px, py] = project(pinch(name, loops, side, back), size, views[0]);
@@ -240,14 +255,14 @@ export function makeBody(data, weightNear) {
   }
   function pick(name) { site = name; controls(); paint(); }
 
-  /* The site whose tape line is closest to a point on the screen, and the side of it that was touched. */
+  /* The site whose tape line is closest to a point on the screen. */
   function tapeAt(e, reach) {
     const r = $("figure").getBoundingClientRect(), size = box(), px = e.clientX - r.left, py = e.clientY - r.top;
     let best = null;
     for (const w of size.views) for (const n of SHAPED) {
       if (w.bare && n.startsWith("arm")) continue;
-      const seen = body.ring(drawn, n).map(q => project(q, size, w)), xs = seen.map(q => q[0]), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
-      if (far < reach && (!best || far < best.far)) best = { name: n, far, out: px < (Math.min(...xs) + Math.max(...xs)) / 2 ? -1 : 1 };
+      const seen = body.ring(drawn, n).map(q => project(q, size, w)), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
+      if (far < reach && (!best || far < best.far)) best = { name: n, far };
     }
     return best;
   }
@@ -257,7 +272,7 @@ export function makeBody(data, weightNear) {
     if (e.button || !drawn || e.target.closest(".undo")) return;
     const label = e.target.closest(".site")?.dataset.site, line = label ? null : tapeAt(e, edits ? 14 : 24), grab = edits && (label || line?.name);
     if (label && !grab) return;
-    const x0 = e.clientX, y0 = e.clientY, from = turn, still = model === 2, first = grab && (value(grab) ?? near(grab, date)), out = label ? 1 : line?.out;
+    const x0 = e.clientX, y0 = e.clientY, from = turn, still = model === 2, first = grab && (value(grab) ?? near(grab, date));
     let moved = false;
     $("figure").setPointerCapture(e.pointerId);       // the labels are redrawn during the drag
     spin++;
@@ -265,7 +280,7 @@ export function makeBody(data, weightNear) {
       const dx = v.clientX - x0;
       if (Math.abs(dx) > 4) moved = true;
       if (!moved) return;
-      if (grab) { site = grab; change(grab, first + dx * out * (isFold(grab) ? .015 : .12)); }
+      if (grab) { site = grab; change(grab, first + dx * (isFold(grab) ? .015 : .12)); }
       else if (!still) { turn = from + dx / 110; paint(); }
     };
     const end = v => {
@@ -287,7 +302,15 @@ export function makeBody(data, weightNear) {
     $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fold;
     $("editpanel").hidden = !edits;
     $("foldrow").hidden = model !== 1 || !folds;
-    const kilos = weightNear(date), percent = Math.round((3 ** (fold / 100) - 1) * 100);
+    // One line about the selected site: what moves with it, and a button to change that.
+    const group = groupOf(site)?.[0], on = linked.has(group), names = others(site).map(k => siteName(k).toLowerCase());
+    const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+    $("linktext").replaceChildren(el("b", {}, siteName(site)), on ? ` moves together with ${list}` : " moves alone");
+    $("linkset").style.visibility = group ? "" : "hidden";
+    $("linkset").title = group ? on ? `Move ${siteName(site).toLowerCase()} without ${list}` : `Move ${siteName(site).toLowerCase()} together with ${list}` : "";
+    $("linkset").replaceChildren(chain(!on), on ? "Unlink" : "Link");
+    $("linkset").onclick = () => { on ? linked.delete(group) : linked.add(group); controls(); paint(); };
+    const kilos = weightNear(date), percent = Math.round((reach(fold) - 1) * 100);
     $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${signed(kilos * weight / 100, 1)}\u00a0kg)` : ""}` : "as measured";
     $("foldtext").textContent = percent ? `${signed(percent, 0)}%` : "as measured";
     if (model !== 1 && isFold(site)) site = "waist";

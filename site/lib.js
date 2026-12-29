@@ -58,11 +58,24 @@ export function timeAxis(f, x0, x1) {
     const t = Date.UTC(Math.floor(m / 12), m % 12, 1);
     if (t > x1) break;
     if (t < x0) continue;
-    f.svg.append(s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, every % 12 || years < 1.5 ? month(t) : String(Math.floor(m / 12))));
+    f.svg.append(s("line", { x1: f.x(t), x2: f.x(t), y1: f.height - f.B, y2: f.height - f.B + 5, stroke: "var(--axis)" }),
+      s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, every % 12 || years < 1.5 ? month(t) : String(Math.floor(m / 12))));
   }
 }
 
 /* lines: [{name, color, points: [[t, v]]}] ; one crosshair reads every line */
+/* An axis that marks each January and writes every year in the middle of its own months. */
+export function spanAxis(f, x0, x1) {
+  if (x1 - x0 < 2 * 31557600000) { timeAxis(f, x0, x1); return; }
+  const y = f.height - f.B, mark = px => f.svg.append(s("line", { x1: px, x2: px, y1: y, y2: f.height - 3, stroke: "var(--axis)" }));
+  f.svg.append(s("line", { x1: f.x(x0), x2: f.x(x1), y1: y, y2: y, stroke: "var(--axis)" }));
+  mark(f.x(x0)); mark(f.x(x1));
+  for (let year = new Date(x0).getUTCFullYear(); Date.UTC(year, 0, 1) < x1; year++) {
+    const from = Math.max(x0, Date.UTC(year, 0, 1)), a = f.x(from), b = f.x(Math.min(x1, Date.UTC(year + 1, 0, 1)));
+    if (from > x0) { mark(a); f.svg.append(s("line", { x1: a, x2: a, y1: f.T, y2: y, stroke: "var(--grid)" })); }
+    if (b - a > 30) f.svg.append(s("text", { x: (a + b) / 2, y: f.height - 6, "text-anchor": "middle" }, String(year)));
+  }
+}
 export function lineChart(host, lines, opt) {
   lines = lines.filter(l => l.points.length);
   if (!lines.length) {                              // an empty chart keeps its place and its axes
@@ -77,22 +90,19 @@ export function lineChart(host, lines, opt) {
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
   const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
-  if (opt.axis) opt.axis(f); else timeAxis(f, x0, x1);
+  if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [];
   for (const l of lines) {
-    const path = l.points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join("");
-    f.svg.append(s("path", { d: path, fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(l.dash ? { "stroke-dasharray": "6 5" } : {}) }));
-    if (l.points[0].length > 2) {                   // error bars, not closer than 26 px
-      let last = -99;
-      for (const [t, v, half] of l.points) {
-        const px = f.x(t);
-        if (px - last < 26) continue;
-        last = px;
-        f.svg.append(s("path", { d: `M${px - 3},${f.y(v + half)}h6m-3,0V${f.y(v - half)}m-3,0h6`, fill: "none", stroke: l.color, "stroke-width": 1.25 }));
-      }
+    const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
+      fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(dash ? { "stroke-dasharray": dash } : {}) }));
+    draw(l.points.filter(p => !(p[0] > l.until)), l.dash ? "6 5" : "");
+    if (l.points.at(-1)[0] > l.until) draw(l.points.filter(p => p[0] >= l.until), "1 5");   // after the last weigh-in
+    if (l.points[0].length > 2) {                   // the band of the 95% interval, under every line
+      const edge = way => l.points.map(p => `${f.x(p[0]).toFixed(1)},${f.y(p[1] + way * p[2]).toFixed(1)}`);
+      f.svg.insertBefore(s("path", { d: `M${edge(1).join("L")}L${edge(-1).reverse().join("L")}Z`, fill: l.color, "fill-opacity": .16 }), f.svg.firstChild);
     }
     if (l.quiet) continue;
-    const p = l.points.at(-1), cy = f.y(p[1]);
+    const p = l.points.findLast(p => !(p[0] > l.until)), cy = f.y(p[1]);
     if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     if (ends.every(e => Math.abs(e - cy) > 13)) {

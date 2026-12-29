@@ -8,7 +8,7 @@ export function makeSlider(data, onChange) {
   const counts = new Map(data.counts.map(([d, n]) => [monthIndex(d), n]));
   const scale = monthIndex(data.scale_start), most = Math.max(...counts.values());
   const PICKS = [["1 year", () => last - 11], ["2 years", () => last - 23], ["Since 2019", () => monthIndex("2019-01-01")], ["Since 2021", () => scale], ["All", () => first]];
-  let from = scale, to = last, parts, waiting = false;
+  let from = monthIndex("2019-01-01"), to = last, parts, waiting = false;
 
   const H = 94, TOP = 18, BASE = 76, PAD = 12;
   const x = i => PAD + (i - first) / (last + 1 - first) * (parts.W - 2 * PAD);

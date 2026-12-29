@@ -109,6 +109,19 @@ def test_simple_model_recovers_trend_and_season():
     assert all(p[2] > 0 for p in fit["points"])
 
 
+def test_adaptive_model_follows_a_turn_and_widens_over_gaps():
+    days = pd.date_range("2020-01-01", periods=200, freq="7D")
+    y = np.r_[70 + np.arange(174) * .06, 70 + 173 * .06 - np.arange(1, 27) * .25]     # six months of cutting at the end
+    keep = np.r_[0:80, 100:200]
+    points = [[days[i].strftime("%Y-%m-%d"), y[i]] for i in keep]
+    fit = build.adaptive_model(points)
+    at = {p[0]: p for p in fit["points"]}
+    end = at[points[-1][0]]
+    assert abs(end[1] - y[-1]) < .8 and fit["points"][-1][1] < end[1]
+    assert at[days[90].strftime("%Y-%m-%d")][2] > 1.5 * at[days[40].strftime("%Y-%m-%d")][2]
+    assert fit["points"][-1][2] > 2 * end[2]
+
+
 def test_later_session_on_the_same_day_corrects_the_earlier_one():
     frame = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:19", "2026-12-28 00:35"]),
                           "hips": [95.9, 99.5], "waist": [95.5, np.nan], "shoulders": [47.0, 127.3]})

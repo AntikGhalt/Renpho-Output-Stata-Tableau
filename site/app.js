@@ -1,4 +1,4 @@
-import { $, el, s, ms, kg, signed, day, month, hideTip, monthIndex, monthStart, lineChart, siteName, toggle } from "./lib.js";
+import { $, el, s, ms, kg, signed, day, month, hideTip, monthIndex, monthStart, lineChart, spanAxis, siteName, toggle } from "./lib.js";
 import { makeSlider } from "./slider.js";
 import { drawPeriods } from "./periods.js";
 import { makeCompare } from "./compare.js";
@@ -21,7 +21,17 @@ const PARTS = [
   ["High hip", ["high_hip"]], ...["custom_4", "custom_5"].map(c => [siteName(c), [c]]),
 ];
 const BASIC = ["month_max", "month_mean", "month_min"];
-const FITS = [["smooth", "Smooth line", "var(--ink)"], ["model", "Simple model", "var(--ink2)", true]];
+const FITS = [
+  ["smooth", "Smooth line", "var(--ink)", false, "A curve through the weekly minimums that follows bulks and cuts but not the noise of single weeks. It has no band, because it is only a clearer view of the data."],
+  ["model", "Simple model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months."],
+  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with the same trend and wave, in which recent weights count most. When weight changes direction the line turns with it, and the effect of old weights fades. The band is the 95% interval of the underlying weight: narrow where weigh-ins are frequent, wide where they are few. The dotted part is the expected path for the 13 weeks after the last weigh-in, if weight behaves as in the past."],
+];
+const TERMS = [
+  ["bulk", "Bulk and cut", "Consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points."],
+  ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom\"."],
+  ["fold", "Thickness", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
+  ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
+];
 const shown = new Set(["month_max", "month_min", "month_mean"]);
 let data, slider, compare, body, part = "Waist", view = "part";
 
@@ -82,22 +92,47 @@ function table(inside) {
     el("tbody", {}, ...data.series.month_mean.map(p => p[0]).filter(inside).reverse().map(row)));
 }
 
-const fitted = id => id === "model" ? data.model?.points || [] : data.series.smooth;
+const fitted = id => id === "smooth" ? data.series.smooth : data[id]?.points || [];
 
-/* The measure buttons. The three basic ones share a box that switches them together. */
+/* Open the definitions and light up one of them. A button on the left leads back to the chart. */
+function define(id) {
+  $("method").open = true;
+  for (const node of document.querySelectorAll(".lit")) node.classList.remove("lit");
+  const node = $(`m-${id}`);
+  if (id !== "all") node.classList.add("lit");
+  const smooth = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  node.scrollIntoView({ block: id === "all" ? "start" : "center", behavior: smooth });
+  node.focus({ preventScroll: true });
+  $("back").hidden = false;
+  $("back").onclick = () => {
+    $("back").hidden = true;
+    $("weightcard").scrollIntoView({ block: "start", behavior: smooth });
+    $("measures").querySelector(`[data-define=${id}]`)?.focus({ preventScroll: true, focusVisible: false });
+  };
+}
+
+/* The measure buttons, in three rows. The month measures share one frame, with a box that switches them together. */
 function measures() {
-  const button = (id, name, color, help, dash) => toggle(name, shown.has(id),
-    () => { shown.has(id) ? shown.delete(id) : shown.add(id); drawPeriod(); }, { title: help, "data-id": id }, el("span", { class: "key" + (dash ? " dash" : ""), style: `--c:${color}` }));
-  const make = m => button(m[0], m[1], `var(--s${m[2]})`, m[3]);
-  const focus = document.activeElement?.closest?.("#measures [data-id]")?.dataset.id;
+  const chip = (id, name, full, color, dash) => el("span", { class: "chip" + (shown.has(id) ? " on" : "") },
+    toggle(name, shown.has(id), () => { shown.has(id) ? shown.delete(id) : shown.add(id); drawPeriod(); }, { "data-id": id, "aria-label": full }, el("span", { class: "key" + (dash ? " dash" : ""), style: `--c:${color}` })),
+    info(id, full));
+  const info = (id, full) => {
+    const b = el("button", { type: "button", class: "info", "data-define": id, "aria-label": `Definition of ${full}`, title: "Definition" }, "i");
+    b.onclick = () => define(id);
+    return b;
+  };
+  const old = document.activeElement?.closest?.("#measures [data-id]")?.dataset.id;
   const on = BASIC.filter(id => shown.has(id)).length;
-  const all = el("input", { type: "checkbox", "data-id": "basic", "aria-label": "Show the three month measures", title: "Show or hide these three" });
+  const all = el("input", { type: "checkbox", "data-id": "basic" });
   all.checked = on === 3; all.indeterminate = on > 0 && on < 3;
   all.onchange = () => { for (const id of BASIC) on === 3 ? shown.delete(id) : shown.add(id); drawPeriod(); };
+  const row = (label, ...kids) => [el("span", { class: "rowname" }, label), el("div", { class: "chips" }, ...kids)];
   $("measures").replaceChildren(
-    el("div", { class: "group" }, el("label", { class: "all" }, all), ...MEASURES.slice(0, 3).map(make)), ...MEASURES.slice(3).map(make),
-    ...FITS.filter(f => fitted(f[0]).length).map(([id, name, color, dash]) => button(id, name, color, id === "model" ? "Straight trend plus one yearly wave, with 95% error bars." : "Smoothing spline through the weekly minimums.", dash)));
-  if (focus) $("measures").querySelector(`[data-id=${focus}]`)?.focus({ focusVisible: false });
+    ...row("Month", el("div", { class: "joined", role: "group", "aria-label": "Month measures" }, el("label", { class: "all" }, all, "All"),
+      ...MEASURES.slice(0, 3).map(m => chip(m[0], m[1].replace(/^Month (.)/, (_, c) => c.toUpperCase()), m[1], `var(--s${m[2]})`)))),
+    ...row("Other", ...MEASURES.slice(3).map(m => chip(m[0], m[1], m[1], `var(--s${m[2]})`))),
+    ...row("Models", ...FITS.filter(f => fitted(f[0]).length).map(([id, name, color, dash]) => chip(id, name, name, color, dash))));
+  if (old) $("measures").querySelector(`[data-id=${old}]`)?.focus({ focusVisible: false });
 }
 
 /* Everything that follows the period slider. */
@@ -106,20 +141,26 @@ function drawPeriod() {
   const [from, to] = slider.get(), start = monthStart(from), stop = monthStart(to + 1);
   const inside = d => ms(d) >= start && ms(d) < stop;
   const cut = points => points.filter(p => inside(p[0])).map(p => [ms(p[0]), ...p.slice(1)]);
+  // A month value stands in the middle of its month, so that it lines up with the weekly ones.
+  const months = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
   measures();
   const fits = FITS.filter(f => shown.has(f[0]) && fitted(f[0]).length);
   const some = MEASURES.slice(0, 3).flatMap(m => cut(data.series[m[0]]).map(p => p[1]));
-  lineChart($("weight"), [...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: cut(data.series[id]) })),
-    ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, points: cut(fitted(id)) }))],
-    { height: 340, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") ? day : month, label: "Weight over time in kg",
+  lineChart($("weight"), [...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? months : cut)(data.series[id]) })),
+    ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, until: id === "adaptive" ? ms(data.adaptive.last) : Infinity,
+      points: id === "adaptive" && stop > ms(data.last.date) ? data.adaptive.points.filter(p => ms(p[0]) >= start).map(p => [ms(p[0]), p[1], p[2]]) : (id === "model" ? months : cut)(fitted(id)) }))],
+    { height: 340, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
   drawPeriods(data.periods, from, to);
   if ($("composition").open) {
+    const fatNow = cut(data.body.body_fat_pct), span = fatNow.length ? `${month(fatNow[0][0])} – ${month(fatNow.at(-1)[0])}` : "";
+    $("fatsub").textContent = [span, "monthly average, % of weight"].filter(Boolean).join(" · ");
+    $("musclesub").textContent = [span, "monthly average, kg"].filter(Boolean).join(" · ");
     const one = v => v.toFixed(1), none = "The scale has no values in this period.";
-    lineChart($("fat"), [{ name: "Body fat %", color: "var(--s1)", points: cut(data.body.body_fat_pct) }], { height: 200, value: one, when: month, label: "Body fat, percent of weight", empty: none });
-    lineChart($("muscle"), [{ name: "Muscle kg", color: "var(--s1)", points: cut(data.body.muscle_kg) }], { height: 200, value: one, when: month, label: "Muscle mass in kg", empty: none });
+    lineChart($("fat"), [{ name: "Body fat %", color: "var(--s1)", points: fatNow }], { axis: spanAxis, height: 200, value: one, when: month, label: "Body fat, percent of weight", empty: none });
+    lineChart($("muscle"), [{ name: "Muscle kg", color: "var(--s1)", points: cut(data.body.muscle_kg) }], { axis: spanAxis, height: 200, value: one, when: month, label: "Muscle mass in kg", empty: none });
   }
   table(inside);
 }
@@ -129,13 +170,15 @@ function drawAll() { slider.draw(); drawPeriod(); tapeDraw(); compare.draw(); }
 fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => {
   data = json;
   $("updated").textContent = `Last weigh-in ${day(ms(data.last.date))} at ${data.last.date.slice(11)} · ${data.weighins.toLocaleString("en-GB")} weigh-ins since 2014`;
-  $("help").replaceChildren(...MEASURES.flatMap(([id, name, , help]) => [el("dt", { id: `m-${id}` }, name), el("dd", {}, help)]));
+  $("help").replaceChildren(...[...MEASURES.map(m => [m[0], m[1], m[3]]), ...FITS.map(f => [f[0], f[1], f[4]]), ...TERMS]
+    .map(([id, name, help]) => el("div", { id: `m-${id}`, tabindex: -1 }, el("dt", {}, name), el("dd", {}, help))));
   const c = data.scale_check;
   $("scalenote").textContent = `Read these charts with care. In ${c.n.toLocaleString("en-GB")} weigh-ins since March 2021, body fat and muscle follow weight almost exactly (correlation ${Math.min(c.fat_corr, c.muscle_corr).toFixed(3)} or higher). `
     + `${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. The charts therefore repeat the weight chart and cannot show whether a change was fat or muscle.`;
   const m = data.model;
   if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and a single month typically lies about ${m.typical_error} kg from it.`;
-  for (const a of document.querySelectorAll("[data-open]")) a.addEventListener("click", () => { $(a.dataset.open).open = true; });
+  $("alldefs").onclick = () => define("all");
+  new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting) $("back").hidden = true; }).observe($("weight"));
   tiles();
   slider = makeSlider(data, drawPeriod);
   compare = makeCompare(data);

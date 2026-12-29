@@ -1,5 +1,6 @@
 """Write site/data.json, the only file the website reads."""
 import json
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -133,6 +134,55 @@ def simple_model(points, start="2018-10-01"):
     }
 
 
+def adaptive_model(points, start="2018-10-01", ahead=13):
+    """A Bayesian model that lets recent weights count most.
+
+    Weight is a slowly changing trend, a yearly wave and a deviation that lasts
+    for a while and then fades, plus the noise of single weeks (a Gaussian
+    process on the weekly minimums). Nothing fixes how long a deviation lasts:
+    every combination in the grid is tried, and the results are averaged by how
+    well each one explains the data. Each point is [week, estimate, half width of
+    the 95% interval], and goes on for some weeks after the last weigh-in.
+    """
+    points = [p for p in points if p[0] >= start]
+    if len(points) < 60:
+        return {}
+    first = np.datetime64(points[0][0])
+    t = np.array([(np.datetime64(d) - first).astype(int) for d, _ in points]) / 365.25
+    y = np.array([v for _, v in points])
+    mean = y.mean()
+    grid = np.append(np.arange(0, t[-1] - .001, 7 / 365.25), t[-1] + np.arange(ahead + 1) * 7 / 365.25)
+
+    def cov(a, b):
+        """The parts that do not depend on the grid, and those that do."""
+        gap, low = np.abs(np.subtract.outer(a, b)), np.minimum.outer(a, b)
+        fixed = 100 + 9 * np.multiply.outer(a, b) + np.cos(2 * np.pi * gap)
+        return fixed, low ** 3 / 3 + gap * low ** 2 / 2, gap
+
+    def join(parts, slope, size, length):
+        r = np.sqrt(3) * parts[2] / length
+        return parts[0] + slope ** 2 * parts[1] + size ** 2 * (1 + r) * np.exp(-r)
+
+    seen, cross = cov(t, t), cov(t, grid)
+    own = [np.diag(p) for p in cov(grid, grid)]
+    fits = []
+    for slope, size, length, noise in product([.5, 1, 2], [1, 1.5, 2, 3], [.1, .15, .25, .4, .7], [.4, .5, .6]):
+        root = np.linalg.cholesky(join(seen, slope, size, length) + noise ** 2 * np.eye(len(t)))
+        z = np.linalg.solve(root, y - mean)
+        v = np.linalg.solve(root, join(cross, slope, size, length))
+        score = -z @ z / 2 - np.log(np.diag(root)).sum()
+        fits.append((score, mean + v.T @ z, join(own, slope, size, length) - (v ** 2).sum(axis=0), length))
+    score = np.array([f[0] for f in fits])
+    weight = np.exp(score - score.max())
+    weight /= weight.sum()
+    each = np.array([f[1] for f in fits])
+    middle = weight @ each
+    half = 1.96 * np.sqrt(weight @ (np.array([f[2] for f in fits]) + (each - middle) ** 2))
+    day = lambda x: str(first + np.timedelta64(round(x * 365.25), "D"))
+    return {"points": [[day(g), round(float(m), 2), round(float(h), 2)] for g, m, h in zip(grid, middle, half)],
+            "last": points[-1][0]}
+
+
 def scale_check(scale):
     """How far body fat and muscle say anything that weight does not."""
     full = scale.dropna(subset=["body_fat_pct", "muscle_kg"])
@@ -192,6 +242,7 @@ def summary(renpho, fit, girths, thickness):
             "smooth": smooth(_points(m.lowest(df, "weeknumber"))),
         },
         "model": simple_model(_points(months, "month", "mean")),
+        "adaptive": adaptive_model(_points(m.lowest(df, "weeknumber"))),
         "counts": [[d.strftime("%Y-%m-%d"), int(n)] for d, n in zip(months["month"], months["n"])],
         "scale_start": m.RENPHO_START.strftime("%Y-%m-%d"),
         "scale_check": scale_check(scale),
