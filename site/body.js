@@ -278,17 +278,18 @@ export function makeBody(data, weightNear) {
       const side = sideOf(name, back), on = name === site, v = value(name), old = both ? maps[name].get(base) : edits?.[name] != null ? near(name, date) : null;   // a trial value shows its change
       const thick = isFold(name), low = thick ? 12 : 0, y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
       const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
+      const glow = on ? 1 : hot.has(name) ? heat : 0, line = { stroke: `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--axis))`, "stroke-width": 1 + .5 * glow };   // blue also for the linked sites, while they change
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
         s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, rx: 5, fill: hot.has(name) && heat ? "var(--s1)" : on ? "var(--ink)" : "transparent", "fill-opacity": hot.has(name) && heat ? Math.max(.24 * heat, on ? .1 : 0) : .1 }));
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
       if (thick && drawn && !(back && name !== "arm_fold")) {   // belly and thigh folds are on the front
         const [px, py] = project(pinch(name, loops, side, back), size, views[0]);
-        g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y + 6}L${px},${py}`, stroke: on ? "var(--s1)" : "var(--axis)", "stroke-width": on ? 1.5 : 1, fill: "none" }),
+        g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y + 6}L${px},${py}`, ...line, fill: "none" }),
           s("circle", { cx: px, cy: py, r: 3.5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 1.5 }));
       }
       if (loops[name]) {
         const seen = loops[name].map(q => project(q, size, views[side > 0 && views[1] && !name.startsWith("arm") ? 1 : 0])), end = seen.reduce((a, b) => (b[0] - a[0]) * side > 0 ? b : a);
-        g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y}L${end[0] + side * 2},${end[1]}`, stroke: on ? "var(--s1)" : "var(--axis)", "stroke-width": on ? 1.5 : 1, fill: "none" }));
+        g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y}L${end[0] + side * 2},${end[1]}`, ...line, fill: "none" }));
       }
       g.append(...(thick ? siteName(name).split(" ") : [siteName(name)]).map((t, i) => s("text", { x, y: y - 1 + 12 * i, "text-anchor": anchor }, t)),
         s("text", { x, y: y + 12 + low, "text-anchor": anchor, class: "strong" }, text, s("tspan", { class: "delta" }, delta)));

@@ -345,7 +345,7 @@ export function makeRenderer(canvas, body) {
           gl.bindBuffer(gl.ARRAY_BUFFER, tape); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.DYNAMIC_DRAW);
           for (const n of ["n", "rest", "kind"]) use(n, null);
           use("p", tape, 3);
-          const lit = rgb(style === 2 && on === 1 ? "--ink" : "--s1"), plain = rgb("--tape");
+          const lit = rgb(style === 2 ? "--ink" : "--s1"), plain = rgb("--tape");
           gl.uniform4f(U.flat, ...plain.map((v, c) => v + (lit[c] - v) * on), 1);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, out.length / 3);
         }
