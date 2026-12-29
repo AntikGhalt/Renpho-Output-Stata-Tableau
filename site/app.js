@@ -3,6 +3,7 @@ import { makeSlider } from "./slider.js";
 import { drawPeriods } from "./periods.js";
 import { makeCompare } from "./compare.js";
 import { makeBody } from "./body.js";
+import { makeFull, room } from "./full.js";
 
 const MEASURES = [
   ["month_max", "Month maximum", 1, "Highest of all weights recorded in the month."],
@@ -67,8 +68,8 @@ function tapeDraw() {
   $("parts").replaceChildren(...parts.map(([name]) => toggle(name, name === part, () => { part = name; tapeDraw(); })));
   const lines = parts.find(p => p[0] === part)[1].filter(k => data.girths[k])
     .map((k, i) => ({ name: siteName(k), color: `var(--s${i + 1})`, points: data.girths[k].map(p => [ms(p[0]), p[1]]) }));
-  lineChart($("part"), lines, { height: 260, value: v => v.toFixed(1), when: day, dots: true, label: `${part} in cm` });
   $("partkey").replaceChildren(...(lines.length > 1 ? lines.map(l => el("span", { class: "item" }, el("span", { class: "key", style: `--c:${l.color}` }), l.name)) : []));
+  lineChart($("part"), lines, { height: room($("part"), 260), value: v => v.toFixed(1), when: day, dots: true, label: `${part} in cm` });
 }
 
 function tiles() {
@@ -93,6 +94,18 @@ function table(inside) {
 }
 
 let months = 6;                                    // length of the forecast
+let past = null, origin = null;                    // earlier forecasts, and the one shown (null: from today)
+/* The forecasts of past dates are loaded the first time that somebody asks for a model. */
+function loadPast() {
+  if (past) return;
+  past = [];
+  fetch("past.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => { past = json.dates; drawPeriod(); }).catch(console.error);
+}
+function moveOrigin(i) {
+  origin = i >= past.length ? null : Math.max(0, i);
+  drawPeriod();
+}
+const DAY = 864e5;
 const fitted = id => id === "smooth" ? data.series.smooth : data[id]?.points || [];
 
 /* Open the definitions and light up one of them. A button on the left leads back to the chart. */
@@ -142,23 +155,40 @@ function drawPeriod() {
   const [from, to] = slider.get(), start = monthStart(from), stop = monthStart(to + 1);
   const inside = d => ms(d) >= start && ms(d) < stop;
   const cut = points => points.filter(p => inside(p[0])).map(p => [ms(p[0]), ...p.slice(1)]);
-  const last = ms(data.last.date), later = shown.has("model") || shown.has("adaptive"), open = later && stop > last;
+  const last = ms(data.last.date), later = shown.has("model") || shown.has("adaptive");
+  if (later) loadPast();
+  const then = origin == null ? null : past[origin], began = then ? ms(then.date) : last;
+  const open = later && (then ? began < stop && began > start : stop > last);
   $("ahead").hidden = !later;
   $("aheadrange").disabled = !open;
-  const until = new Date(last); until.setUTCMonth(until.getUTCMonth() + months, 28);
-  const next = id => !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), p[1], p[2]]);
-  $("aheadtext").textContent = !open ? "Choose a period that ends today to see it" : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
-    .map(([id, name]) => { const [, v, h] = next(id).at(-1); return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (${(v - h).toFixed(0)} to ${(v + h).toFixed(0)})`; }).join(", ");
+  const until = new Date(began); until.setUTCMonth(until.getUTCMonth() + months - (then ? 1 : 0), 28);
+  const furthest = new Date(last); furthest.setUTCMonth(furthest.getUTCMonth() + months, 28);
+  const edge = stop > last ? +furthest : stop;
+  const before = id => {                            // what a model said on the chosen date
+    const said = then[id === "model" ? "simple" : id];
+    return said.rows.map(([v, h], i) => [id === "model" ? monthStart(monthIndex(then.date) + i) + 14 * DAY : ms(said.start) + i * 365.25 / 24 * DAY, v, h]).filter(p => p[0] <= Math.min(+until, edge));
+  };
+  const next = id => then ? open && months ? before(id) : [] : !open || !months || !data[id]?.forecast ? [] : data[id].forecast.filter(p => ms(p[0]) <= +until && (id === "adaptive" || ms(p[0]) > last - 31 * 864e5)).map(p => [ms(p[0]) + (id === "model" ? 14 * 864e5 : 0), p[1], p[2]]);
+  $("origintext").textContent = then ? month(began) : "today";
+  $("earlier").disabled = !past?.length || origin === 0;
+  $("later").disabled = $("today").disabled = !then;
+  const real = then && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
+  $("aheadtext").textContent = !open ? (then ? "Outside the period shown" : "Choose a period that ends today to see it") : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
+    .map(([id, name]) => { const [, v, h] = next(id).at(-1); return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (${(v - h).toFixed(0)} to ${(v + h).toFixed(0)})`; }).join(", ") + (!then ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured");
   // A month value stands in the middle of its month, so that it lines up with the weekly ones.
   const monthly = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
   measures();
   const fits = FITS.filter(f => shown.has(f[0]) && fitted(f[0]).length);
   const some = MEASURES.slice(0, 3).flatMap(m => cut(data.series[m[0]]).map(p => p[1]));
+  const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
   lineChart($("weight"), [...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? monthly : cut)(data.series[id]) })),
     ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id),
-      points: (id === "model" ? monthly : cut)(fitted(id)) }))],
-    { height: 340, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
+      points: (id === "model" ? monthly : cut)(known(id)) }))],
+    { height: room($("weight"), 340), until: open && stop > last && months ? +furthest : 0,
+      mark: later && past?.length && began > start && began < Math.max(stop, last + 1) ? { at: began, now: origin ?? past.length, most: past.length, text: then ? `Forecast from ${month(began)}` : "Drag to an earlier date",
+        step: by => { moveOrigin((origin ?? past.length) + by); $("weight").querySelector(".handle")?.focus(); },
+        move: t => { const i = past.findIndex(p => ms(p.date) > t - 15 * DAY); const to = i < 0 || t > last - 10 * DAY ? past.length : i; if (to !== (origin ?? past.length)) moveOrigin(to); } } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
   drawPeriods(data.periods, from, to);
@@ -185,17 +215,24 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
     + `${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. The charts therefore repeat the weight chart and cannot show whether a change was fat or muscle.`;
   const m = data.model;
   if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and a single month typically lies about ${m.typical_error} kg from it.`;
+  $("errors").tBodies[0].replaceChildren(...data.errors.map(e => el("tr", {}, ...[e.months, e.adaptive.toFixed(1), e.simple.toFixed(1), e.same.toFixed(1), `${e.adaptive_held}%`, `${e.simple_held}%`].map(t => el("td", {}, String(t))))));
+  $("errordates").textContent = data.errors.length ? `${data.errors.at(-1).dates} to ${data.errors[0].dates}` : "";
+  $("widen").textContent = m?.widen ?? "";
   $("alldefs").onclick = () => define("all");
   new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting) $("back").hidden = true; }).observe($("weight"));
   $("aheadrange").value = months;
+  $("earlier").onclick = () => moveOrigin((origin ?? past.length) - 1);
+  $("later").onclick = () => moveOrigin(origin + 1);
+  $("today").onclick = () => moveOrigin(past.length);
   $("aheadrange").oninput = () => { months = Number($("aheadrange").value); drawPeriod(); };
   tiles();
   slider = makeSlider(data, drawPeriod);
   compare = makeCompare(data);
   tapeSetup();
+  makeFull(drawAll);
   drawPeriod(); tapeDraw(); compare.draw();
   $("composition").addEventListener("toggle", drawPeriod);
-  let width = innerWidth;
-  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; drawAll(); } });
+  let width = innerWidth, height = innerHeight;     // the height counts in full screen only: phones change it while scrolling
+  addEventListener("resize", () => { if (innerWidth !== width || document.body.classList.contains("isfull") && innerHeight !== height) { width = innerWidth; height = innerHeight; drawAll(); } });
   addEventListener("scroll", hideTip, { passive: true });
 }).catch(error => { console.error(error); $("updated").textContent = "The measurements could not be loaded. Reload the page to try again."; });

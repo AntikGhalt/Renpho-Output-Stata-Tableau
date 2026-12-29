@@ -1,5 +1,6 @@
 /* Two periods of equal length, lined up on the same calendar months. */
 import { $, el, ms, kg, signed, month, fmt, monthIndex, monthStart, lineChart, toggle, facts } from "./lib.js";
+import { room } from "./full.js";
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => fmt(Date.UTC(2020, i, 1), { month: "long" }));
 
@@ -57,7 +58,7 @@ export function makeCompare(data) {
     $("cmpkey").replaceChildren(...lines.map(l => el("span", { class: "item" }, el("span", { class: "key", style: `--c:${l.color}` }), l.name)));
     const label = n => fmt(monthStart(now.start + n + 24000), { month: "short" });
     const unit = n => weekly ? (monthStart(now.start + n + 24000) - monthStart(now.start + 24000)) / week : n;   // where month n starts
-    lineChart($("years"), lines, { height: 260, value: kg, dots: weekly, exact: true, label: "Weight in two periods",
+    lineChart($("years"), lines, { height: room($("years"), 260), value: kg, dots: weekly, exact: true, label: "Weight in two periods",
       when: n => weekly ? `Week from ${fmt(monthStart(now.start + 24000) + n * week, { day: "numeric", month: "short" })}` : label(n),
       domain: [0, weekly ? Math.floor(unit(now.length)) : now.length - 1],
       axis: f => { for (let n = 0; n < now.length; n += f.W < 520 && now.length > 6 ? 2 : 1) f.svg.append(f.tick(unit(n), label(n))); } });

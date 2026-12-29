@@ -86,13 +86,13 @@ export function lineChart(host, lines, opt) {
     return;
   }
   const all = lines.flatMap(l => [...l.points, ...(l.next || [])]), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
-  const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times)];
+  const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times, opt.until || -Infinity)];
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
   const f = frame(host, opt.height, Math.min(...vals) - pad, Math.max(...vals) + pad, x0, x1, opt.label);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [];
-  const ahead = lines.some(l => l.next?.length);
+  const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
   for (const l of lines) {
     const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
       fill: "none", stroke: l.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", ...(dash ? { "stroke-dasharray": dash } : {}) }));
@@ -102,7 +102,7 @@ export function lineChart(host, lines, opt) {
       const [t, v] = l.next.at(-1), cy = f.y(v);
       if (ends.every(e => Math.abs(e - cy) > 13)) { ends.push(cy); f.svg.append(s("text", { x: f.x(t) + 6, y: cy + 4, class: "strong" }, opt.value(v))); }
     }
-    for (const [points, ink] of [[l.points, .16], [l.next || [], .1]]) if (points[0]?.length > 2) {   // the bands of the 95% interval, under every line
+    for (const [points, ink] of [[l.points, .16], [l.next || [], .15]]) if (points[0]?.length > 2) {   // the bands of the 95% interval, under every line
       const edge = way => points.map(p => `${f.x(p[0]).toFixed(1)},${f.y(p[1] + way * p[2]).toFixed(1)}`);
       f.svg.insertBefore(s("path", { d: `M${edge(1).join("L")}L${edge(-1).reverse().join("L")}Z`, fill: l.color, "fill-opacity": ink }), f.svg.firstChild);
     }
@@ -110,7 +110,7 @@ export function lineChart(host, lines, opt) {
     const p = l.points.at(-1), cy = f.y(p[1]);
     if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
-    if (!ahead && ends.every(e => Math.abs(e - cy) > 13)) {
+    if (!later && ends.every(e => Math.abs(e - cy) > 13)) {
       ends.push(cy);
       f.svg.append(s("text", { x: f.x(p[0]) + 8, y: cy + 4, class: "strong" }, opt.value(p[1])));
     }
@@ -118,6 +118,7 @@ export function lineChart(host, lines, opt) {
   const stops = [...new Set(times)].sort((a, b) => a - b);
   const hair = s("line", { y1: f.T, y2: f.height - f.B, stroke: "var(--axis)", visibility: "hidden" });
   f.svg.append(hair);
+  if (opt.mark) handle(f, opt.mark, x0, x1);
   let at = stops.length - 1;
   const read = (i, cy) => {
     at = i;
@@ -145,6 +146,32 @@ export function lineChart(host, lines, opt) {
     const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (go) { e.preventDefault(); read(Math.max(0, Math.min(stops.length - 1, at + go))); }
   });
+}
+
+/* A line across the chart that can be dragged: the day from which the forecast starts. */
+function handle(f, mark, x0, x1) {
+  const px = f.x(mark.at), y = f.T + 11, right = px < f.L + 150;
+  const g = s("g", { class: "handle", tabindex: 0, role: "slider", "aria-label": "Start of the forecast", "aria-valuemin": 0, "aria-valuemax": mark.most, "aria-valuenow": mark.now, "aria-valuetext": mark.text },
+    s("rect", { x: px - 16, y: f.T - 6, width: 32, height: f.height - f.T - f.B + 6, fill: "transparent" }),
+    s("line", { x1: px, x2: px, y1: f.T, y2: f.height - f.B, stroke: "var(--ink2)", "stroke-width": 1.5 }),
+    s("rect", { class: "grip", x: px - 11, y: y - 9, width: 22, height: 18, rx: 9, fill: "var(--surface)", stroke: "var(--ink2)", "stroke-width": 1.5 }),
+    s("path", { d: `M${px - 3},${y - 4}l-4,4l4,4M${px + 3},${y - 4}l4,4l-4,4`, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round" }),
+    s("text", { x: px + (right ? 17 : -17), y: y + 4, "text-anchor": right ? "start" : "end", class: "strong" }, mark.text));
+  g.addEventListener("pointermove", e => e.stopPropagation());
+  g.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    e.preventDefault(); e.stopPropagation(); hideTip();
+    const box = f.svg.getBoundingClientRect(), gap = f.x(mark.at) - (e.clientX - box.left) * f.W / box.width;
+    let wait = 0, x = 0;
+    const go = v => { x = v.clientX; wait ||= requestAnimationFrame(() => { wait = 0; mark.move(x0 + ((x - box.left) * f.W / box.width + gap - f.L) / (f.W - f.L - f.R) * (x1 - x0)); }); };
+    const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); };
+    addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+  });
+  g.addEventListener("keydown", e => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, PageDown: -12, PageUp: 12 }[e.key];
+    if (by) { e.preventDefault(); e.stopPropagation(); mark.step(by); }
+  });
+  f.svg.append(g);
 }
 
 export const monthIndex = d => { const t = new Date(ms(d)); return t.getUTCFullYear() * 12 + t.getUTCMonth(); };

@@ -128,3 +128,17 @@ def test_later_session_on_the_same_day_corrects_the_earlier_one():
                           "hips": [95.9, 99.5], "waist": [95.5, np.nan], "shoulders": [47.0, 127.3]})
     assert build.tape(frame) == {"hips": [["2026-12-28", 99.5]], "waist": [["2026-12-28", 95.5]],
                                  "shoulders": [["2026-12-28", 127.3]]}
+
+
+def test_past_forecasts_use_only_earlier_weights():
+    days = pd.date_range("2018-10-01", "2022-12-31", freq="7D")
+    rng = np.random.default_rng(3)
+    weeks = [[str(d.date()), round(80 + 3 * np.sin(i / 9) + rng.normal(0, .4), 2)] for i, d in enumerate(days)]
+    def monthly(rows):
+        return [[k, float(np.mean([v for d, v in rows if d[:7] == k[:7]]))] for k in sorted({d[:7] + "-01" for d, _ in rows})]
+    late = "2021-06-01"
+    changed = [[d, v + 9 if d >= late else v] for d, v in weeks]
+    a, b = (build.past_forecasts(w, monthly(w), ahead=6)["dates"] for w in (weeks, changed))
+    before = [r for r in a if r["date"] <= late]
+    assert before and before == [r for r in b if r["date"] <= late]
+    assert a[-1] != b[-1]

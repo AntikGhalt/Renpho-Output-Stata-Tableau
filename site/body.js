@@ -1,6 +1,8 @@
 /* The whole body view: dates, comparison, labels around the 3D body. */
 import { $, el, s, ms, day, signed, siteName, toggle } from "./lib.js";
 import { loadBody, makeRenderer, HEIGHT } from "./mesh.js";
+import { FOLDS, bodyForm } from "./form.js";
+import { room } from "./full.js";
 
 // site: [label side, label height in cm from the top]
 const SITES = {
@@ -9,21 +11,17 @@ const SITES = {
 };
 const BEHIND = { arm_left: 47, arm_right: 45 };
 const SHAPED = Object.keys(SITES);
-// Skinfolds, only in the realistic model: label side and height, and what turns a fold into a shape.
-// mid and most are the folds, on a limb of girth ref, that look neutral and soft.
-const FOLDS = {
-  arm_fold: { at: [-1, 60], sites: ["arm_left", "arm_right"], part: "fat_arm", ref: 36, mid: 1.1, most: 3 },
-  abdomen_fold: { at: [-1, 80], sites: ["abdomen"], part: "fat_belly", ref: 90, mid: 1.82, most: 5.5 },
-  thigh_fold: { at: [1, 122], sites: ["thigh_left", "thigh_right"], part: "fat_thigh", ref: 60, mid: 1.73, most: 5 },
-};
 const FOLDED = Object.keys(FOLDS);
-// A fold moves the shape less and less, so that very large and very small ones still look like a body.
-const form = s => { const most = s > 0 ? 1.35 : 1.7; return most * Math.tanh(s / most); };
 const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
 const isFold = name => name in FOLDS;
 // How each girth follows body weight: girth grows as weight to this power (Heymsfield 2008); 0.5 where not studied.
 const POWER = { arm: .615, waist: .615, abdomen: .615, high: .455, hips: .455, thigh: .52, calf: .355 };
 const power = name => POWER[name.split("_")[0]] ?? .5;
+// The muscle slider: arms and thighs grow most, the belly almost not at all. These powers are a drawing choice.
+const MUSCLE = { neck: .3, shoulders: .38, chest: .33, arm: .6, thigh: .42, calf: .33, hips: .18, high: .04, waist: .03, abdomen: .02 };
+/* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
+   Abdomen and high hip are between waist and hips. */
+const CLASSIC = { neck: .37, shoulders: 1.618 * .7, waist: .7, abdomen: .745, high_hip: .79, hips: .85, arm: .36, thigh: .53, calf: .34 };
 const MODELS = [["Stylized", 2], ["Mannequin", 0], ["Realistic", 1]];
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
@@ -46,7 +44,8 @@ export function makeBody(data, weightNear) {
   };
   let date = days.at(-1), base = "", site = "waist", run = 0;
   let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, model = 2, twice = false;
-  let edits = null;                                 // values being tried out
+  let edits = null, relief, space = 0;               // values being tried out, muscle lines, height in full screen
+  let linked = true, hot = new Set(), heat = 0, cooling = 0;   // sites that change together, and those lit while they change
 
   /* The body for a date, or for the values on screen ("now"), with the difference from the compared date doubled if asked. */
   function shape(d) {
@@ -55,14 +54,9 @@ export function makeBody(data, weightNear) {
       const v = edits?.[k] ?? near(k, date);
       return twice && base ? Math.max(near(k, base) + (v - near(k, base)) * 2, v * .3) : v;
     };
-    const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), fat = {};
-    if (model === 1 && folds) for (const [name, f] of Object.entries(FOLDS)) {
-      const girth = f.sites.reduce((t, k) => t + goal[k], 0) / f.sites.length;
-      fat[f.part] = form(Math.log(size(name) / girth * f.ref / f.mid) / Math.log(f.most / f.mid));
-    }
-    // In a soft trunk, fat also shows on the chest, and more of it when shoulders and chest are larger.
-    if (fat.fat_belly > 0) fat.breast = .8 * fat.fat_belly ** 1.5 * Math.max(.4, Math.min(1.8, 1 + 3 * ((goal.shoulders / 127 + goal.chest / 108) / 2 - 1)));
-    return body.fit(goal, fat);
+    const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), form = model === 1 && folds ? bodyForm(size) : {};
+    if (d === "now") relief = form.relief;
+    return body.fit(goal, form);
   }
 
   const options = () => [...days].reverse().map(d => el("option", { value: d }, day(ms(d))));
@@ -89,17 +83,18 @@ export function makeBody(data, weightNear) {
     reset();
     draw();
   };
-  // Sites that always change together, by the same percentage.
+  // Sites that change together, by the same percentage, unless unlinked.
   const LINKS = [["arm_left", "arm_right"], ["thigh_left", "thigh_right"], ["calf_left", "calf_right"], ["waist", "abdomen", "high_hip", "hips"]];
-  const partners = name => LINKS.find(l => l.includes(name))?.filter(k => k !== name) || [];
-  let weight = 0, fold = 0;                         // where the two sliders are
+  const partners = name => !linked ? [] : LINKS.find(l => l.includes(name))?.filter(k => k !== name) || [];
+  let weight = 0, fold = 0, muscle = 0;             // where the sliders are
   function reset() {
     if (edits) edits = {};
-    weight = fold = $("allrange").value = $("foldrange").value = 0;
+    weight = fold = muscle = $("allrange").value = $("musclerange").value = $("foldrange").value = 0;
   }
   /* Multiply some of the values on screen; the ones changed by hand keep their change. */
   function scale(names, factor) {
     for (const k of names) multiply(k, factor(k));
+    light(names);
     draw(true);
   }
   function multiply(k, by) {
@@ -111,6 +106,34 @@ export function makeBody(data, weightNear) {
     weight = w;
     scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** power(k));
   };
+  $("musclerange").oninput = () => {
+    const m = Number($("musclerange").value), by = (1 + m / 100) / (1 + muscle / 100);
+    muscle = m;
+    scale(SHAPED.filter(k => MUSCLE[k.split("_")[0]] > .1), k => by ** MUSCLE[k.split("_")[0]]);
+    for (const k of ["waist", "abdomen", "high_hip"]) multiply(k, by ** MUSCLE[k.split("_")[0]]);
+    draw(true);
+  };
+  $("davinci").onclick = () => {                    // each site goes to its own classical value; the chest stays
+    reset();
+    for (const k of SHAPED) { const share = CLASSIC[k] ?? CLASSIC[k.split("_")[0]]; if (share) edits[k] = Math.round(near("chest", date) * share * 10) / 10; }
+    light(Object.keys(edits));
+    draw();
+  };
+  $("bodylink").onclick = () => { linked = !linked; draw(true); };
+  /* Everything that changes turns blue, and fades back shortly after the last change. */
+  function light(names) {
+    hot = new Set(names); heat = 1;
+    const id = ++cooling;
+    setTimeout(() => {
+      const t0 = performance.now(), quick = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      (function step(now) {
+        if (id !== cooling) return;
+        heat = quick ? 0 : Math.max(0, 1 - Math.max(0, now - t0) / 600);
+        paint();
+        if (heat) requestAnimationFrame(step);
+      })(t0);
+    }, 700);
+  }
   $("foldrange").oninput = () => {
     const f = Number($("foldrange").value), by = reach(f) / reach(fold);
     fold = f;
@@ -123,6 +146,7 @@ export function makeBody(data, weightNear) {
     if (v == null || Math.abs(v - first) < (isFold(name) ? .025 : .05)) delete edits[name];
     else if (isFold(name)) edits[name] = Math.round(Math.max(.2, Math.min(8, v)) * 20) / 20;
     else edits[name] = Math.round(Math.max(first * .7, Math.min(first * 1.4, v)) * 10) / 10;
+    light([name, ...partners(name)]);
     if (v != null) for (const k of partners(name)) multiply(k, (edits[name] ?? first) / from);
     draw(true);
   }
@@ -140,6 +164,7 @@ export function makeBody(data, weightNear) {
 
   function draw(quick) {
     controls();
+    const high = room($("figure"), 0); if (Math.abs(high - space) > 40 || !high !== !space) space = high;
     if (!gpu) { paint(); start(); return; }
     if (compared()) gpu.other(shape(base));
     const goal = shape("now"), from = drawn, id = ++run, t0 = performance.now();
@@ -172,7 +197,8 @@ export function makeBody(data, weightNear) {
     return [{ turn: back ? Math.PI : 0, x: W / 2 - 18 * k }, { turn: back ? Math.PI / 2 : -Math.PI / 2, x: W / 2 + 42 * k, bare: true }];
   };
   function box() {
-    const W = Math.min(660, Math.max(280, $("figure").parentElement.clientWidth)), two = model === 2, k = Math.min(3.4, (W - 150) / (two ? 118 : 82));
+    const two = model === 2, most = space ? Math.max(3.4, Math.min(6, (space - 16) / HEIGHT)) : 3.4;
+    const W = Math.min(two ? 150 + 150 * most : 660 * most / 3.4, Math.max(280, $("figure").parentElement.clientWidth), space ? 1e4 : 660), k = Math.min(space ? Math.min(most, Math.max(2, (space - 16) / HEIGHT)) : most, (W - 150) / (two ? 118 : 82));
     return { W, k, H: Math.round(HEIGHT * k + 16), views: two ? flat(W, k) : [{ turn, x: W / 2 }] };
   }
   const project = ([x, y, z], { H, k }, view) => [view.x + (x * Math.cos(view.turn) + z * Math.sin(view.turn)) * k, H / 2 - (y - HEIGHT / 2) * k];
@@ -206,7 +232,7 @@ export function makeBody(data, weightNear) {
     const list = model === 1 && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
     const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n)])) : {};
     $("figure").style.width = W + "px"; $("figure").style.height = H + "px";
-    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site, site: n })), both, model);
+    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, model, relief);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
     const undos = [];
@@ -215,7 +241,7 @@ export function makeBody(data, weightNear) {
       const thick = isFold(name), low = thick ? 12 : 0, y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
       const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
-        s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, rx: 5, fill: on || edits && partners(site).includes(name) ? "var(--ink)" : "transparent", "fill-opacity": on ? .1 : .05 }));   // linked sites are lit faintly
+        s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, rx: 5, fill: hot.has(name) && heat ? "var(--s1)" : on ? "var(--ink)" : "transparent", "fill-opacity": hot.has(name) && heat ? Math.max(.24 * heat, on ? .1 : 0) : .1 }));
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
       if (thick && drawn && !(back && name !== "arm_fold")) {   // belly and thigh folds are on the front
         const [px, py] = project(pinch(name, loops, side, back), size, views[0]);
@@ -299,11 +325,17 @@ export function makeBody(data, weightNear) {
     $("bodydouble").disabled = !base;
     $("bodydouble").title = base ? "Draw twice the difference from the compared date" : "Choose a date to compare with first";
     $("figure").classList.toggle("editing", !!edits);
-    $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fold;
+    $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fold && !muscle;
     $("editpanel").hidden = !edits;
+    $("linkrow").hidden = !edits;
+    const group = LINKS.find(l => l.includes(site));
+    $("linktext").textContent = !linked ? "Each measurement moves alone" : group ? `${group.map((k, i) => i ? siteName(k).toLowerCase() : siteName(k)).join(", ").replace(/, ([^,]*)$/, " and $1")} move together` : `${siteName(site)} moves alone`;
+    $("bodylink").replaceChildren(s("svg", { viewBox: "0 0 16 16", width: 15, height: 15, "aria-hidden": true }, s("path", { d: linked ? "M6.5 9.5l3-3M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5" : "M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5M3 3l1.5 1.5M13 13l-1.5-1.5", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" })), linked ? "Unlink" : "Link");
     $("foldrow").hidden = model !== 1 || !folds;
     const kilos = weightNear(date), percent = Math.round((reach(fold) - 1) * 100);
     $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${signed(kilos * weight / 100, 1)}\u00a0kg)` : ""}` : "as measured";
+    const arm = near("arm_left", date), more = arm * ((1 + muscle / 100) ** MUSCLE.arm - 1);
+    $("muscletext").textContent = muscle ? `${signed(muscle, 0)}% (arms ${signed(more, 1)}\u00a0cm)` : "as measured";
     $("foldtext").textContent = percent ? `${signed(percent, 0)}%` : "as measured";
     if (model !== 1 && isFold(site)) site = "waist";
     const both = compared();

@@ -201,6 +201,68 @@ def adaptive_model(points, start="2018-10-01", ahead=AHEAD):
     return {"points": rows[:past], "forecast": rows[past:]}
 
 
+def past_forecasts(weeks, months, ahead=AHEAD):
+    """What both models would have said on the first day of every past month.
+
+    Each forecast sees only the weights before its date, and estimates the model
+    again from them. Rows are [expected weight, half width], one for each half
+    month (adaptive) or month (simple). "line" is the model's line as it was on
+    that date, one point in about every four weeks.
+
+    The simple model takes its own errors for independent, so its band was too
+    narrow. It is widened by how far earlier forecasts really missed: at each
+    date only by those whose outcome was already known.
+    """
+    truth, missed, rows = dict(months), [], []       # missed: [month of the outcome, error / standard error]
+    known = lambda d: [e for when, e in missed if when < d]
+    # Forecasts of one date share their luck, so a few of them are not yet a pattern.
+    widen = lambda e: max(1.0, float(np.sqrt(np.mean(np.square(e))))) if len(e) >= 60 else 1.0
+    pair = lambda f: [[p[1], p[2]] for p in f]
+    for d in [d for d, _ in months] + [_next_month(months[-1][0])]:
+        simple = simple_model([p for p in months if p[0] < d], ahead=ahead)
+        if not simple:
+            continue
+        k = widen(known(d))
+        if d > months[-1][0]:                        # today: only the factor is needed
+            break
+        future = simple["forecast"][1:]
+        missed += [(when, (truth[when] - v) / (h / 1.96)) for when, v, h in future if when in truth]
+        adaptive = adaptive_model([p for p in weeks if p[0] < d], ahead=ahead)
+        if adaptive:
+            thin = lambda points: [p[:2] for p in points[::-4][::-1]]
+            rows.append({"date": d, "adaptive": {"start": adaptive["forecast"][0][0], "rows": pair(adaptive["forecast"]), "line": thin(adaptive["points"])},
+                         "simple": {"rows": [[v, round(h * k, 2)] for v, h in pair(future)], "line": [p[:2] for p in simple["points"][::3]]}})
+    return {"widen": round(widen([e for _, e in missed]), 2), "errors": _errors(rows, weeks, truth), "dates": rows}
+
+
+def _errors(rows, weeks, truth):
+    """Typical error (root mean square, kg) of the past forecasts, and how often the band held the outcome."""
+    days, low = np.array([np.datetime64(d) for d, _ in weeks]), np.array([v for _, v in weeks])
+    out = []
+    for ahead in (1, 3, 6, 12, 24):
+        adaptive, simple = [], []
+        for r in rows:
+            month = str(np.datetime64(r["date"], "M") + np.timedelta64(ahead - 1, "M")) + "-01"
+            if month in truth and len(r["simple"]["rows"]) >= ahead:
+                v, h = r["simple"]["rows"][ahead - 1]
+                simple.append((truth[month] - v, abs(truth[month] - v) <= h))
+            day = np.datetime64(r["adaptive"]["start"]) + np.timedelta64(round(ahead * 365.25 / 12), "D")
+            gap = np.abs((days - day).astype(int))
+            if gap.min() <= 7 and len(r["adaptive"]["rows"]) > ahead * 2:
+                real, (v, h) = low[gap.argmin()], r["adaptive"]["rows"][ahead * 2]
+                adaptive.append((real - v, abs(real - v) <= h, real - low[days < np.datetime64(r["date"])][-4:].mean()))
+        if len(adaptive) >= 12 and len(simple) >= 12:
+            a, s = np.array(adaptive, float), np.array(simple, float)
+            rms = lambda e: round(float(np.sqrt(np.mean(e ** 2))), 1)
+            out.append({"months": ahead, "dates": len(a), "adaptive": rms(a[:, 0]), "simple": rms(s[:, 0]), "same": rms(a[:, 2]),
+                        "adaptive_held": round(float(a[:, 1].mean() * 100)), "simple_held": round(float(s[:, 1].mean() * 100))})
+    return out
+
+
+def _next_month(d):
+    return str(np.datetime64(d, "M") + np.timedelta64(1, "M")) + "-01"
+
+
 def scale_check(scale):
     """How far body fat and muscle say anything that weight does not."""
     full = scale.dropna(subset=["body_fat_pct", "muscle_kg"])
@@ -225,7 +287,7 @@ def _periods(df, months):
     return rows
 
 
-def summary(renpho, fit, girths, thickness):
+def summary(renpho, fit, girths, thickness, past=None):
     df = m.combine(renpho, fit)
     months = m.monthly(df)
     this_year, past_year = m.year_windows(months, df)
@@ -242,7 +304,12 @@ def summary(renpho, fit, girths, thickness):
                 "highest": float(w["max"].max()), "lowest": float(w["min"].min()),
                 "months": _points(w, "month", "mean")}
 
+    model = simple_model(_points(months, "month", "mean"))
+    if model and past:
+        model["forecast"] = [[d, v, round(h * past["widen"], 2)] for d, v, h in model["forecast"]]
+        model["widen"] = past["widen"]
     return {
+        "errors": (past or {}).get("errors", []),
         "last": {"date": last["datetime"].strftime("%Y-%m-%d %H:%M"),
                  "weight_kg": float(last["weight_kg"])},
         "weighins": len(df),
@@ -259,7 +326,7 @@ def summary(renpho, fit, girths, thickness):
             "season_mean": _points(m.seasonal(months)),
             "smooth": smooth(_points(m.lowest(df, "weeknumber"))),
         },
-        "model": simple_model(_points(months, "month", "mean")),
+        "model": model,
         "adaptive": adaptive_model(_points(m.lowest(df, "weeknumber"))),
         "counts": [[d.strftime("%Y-%m-%d"), int(n)] for d, n in zip(months["month"], months["n"])],
         "scale_start": m.RENPHO_START.strftime("%Y-%m-%d"),
@@ -273,4 +340,8 @@ def summary(renpho, fit, girths, thickness):
 
 def build(renpho, fit, girths, thickness):
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(json.dumps(summary(renpho, fit, girths, thickness), separators=(",", ":")) + "\n")
+    df = m.combine(renpho, fit)
+    past = past_forecasts(_points(m.lowest(df, "weeknumber")), _points(m.monthly(df), "month", "mean"))
+    text = lambda x: json.dumps(x, separators=(",", ":")) + "\n"
+    OUT.write_text(text(summary(renpho, fit, girths, thickness, past)))
+    (OUT.parent / "past.json").write_text(text({"dates": past["dates"]}))

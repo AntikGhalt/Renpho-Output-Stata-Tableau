@@ -1,5 +1,6 @@
 /* Bulk and cut: selectable bars, with the details of the selected one below. */
 import { $, el, s, ms, month, kg, signed, monthIndex, monthStart, frame, timeAxis, facts } from "./lib.js";
+import { room } from "./full.js";
 
 let selected = null;
 
@@ -8,8 +9,9 @@ export function drawPeriods(all, from, to) {
   const shown = all.filter(p => end(p) > start && ms(p.start) < stop);
   if (!shown.includes(selected)) selected = shown.at(-1);
   const again = () => drawPeriods(all, from, to);
+  detail(selected, shown, all, again);
   const v = shown.map(p => p.per_month), x0 = Math.max(start, ms(shown[0].start)), x1 = Math.min(stop, end(shown.at(-1)));
-  const f = frame($("periods"), 250, Math.min(0, ...v) - 0.3, Math.max(0, ...v) + 0.3, x0, x1, "Bulk and cut periods");
+  const f = frame($("periods"), room($("periods"), 250), Math.min(0, ...v) - 0.3, Math.max(0, ...v) + 0.3, x0, x1, "Bulk and cut periods");
   f.svg.setAttribute("role", "group"); f.svg.removeAttribute("tabindex");
   timeAxis(f, x0, x1 - 1);
   for (const p of shown) {
@@ -31,7 +33,6 @@ export function drawPeriods(all, from, to) {
   }
   // Keep the selected bar's number above its neighbours.
   f.svg.append(s("line", { x1: f.L, x2: f.W - f.R, y1: f.y(0), y2: f.y(0), stroke: "var(--axis)", "pointer-events": "none" }), f.svg.querySelector("[aria-pressed=true]"));
-  detail(selected, shown, all, again);
 }
 
 function detail(p, shown, all, again) {

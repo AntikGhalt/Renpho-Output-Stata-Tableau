@@ -20,6 +20,46 @@ function tapeLoop(p) {
 }
 const length = loop => loop.reduce((t, a, i) => { const b = loop[(i + 1) % loop.length]; return t + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }, 0);
 
+/* Catmull-Clark smoothing: each face becomes four, on a rounder surface. Returns the new faces
+   and a function that turns any values on the coarse points into values on the fine ones. */
+function refine(faces, count) {
+  const F = faces.length / 4, edges = new Map(), sides = [], quads = [], edgeOf = (a, b) => {
+    const key = a < b ? a * 65536 + b : b * 65536 + a;
+    let e = edges.get(key);
+    if (e === undefined) { e = sides.length; edges.set(key, e); sides.push([a, b, -1, -1]); }
+    return e;
+  };
+  for (let f = 0; f < F; f++) {
+    const c = [...new Set(faces.subarray(f * 4, f * 4 + 4))], own = c.map((a, i) => edgeOf(a, c[(i + 1) % c.length]));
+    for (const e of own) sides[e][sides[e][2] < 0 ? 2 : 3] = f;
+    c.forEach((a, i) => quads.push([a, own[i], f, own[(i + c.length - 1) % c.length]]));
+  }
+  const E = sides.length, total = count + E + F, index = new Uint16Array(quads.length * 6), rows = quads.map(([a, e, f, g]) => [a, count + e, count + E + f, count + g]);
+  rows.forEach(([a, b, c, d], i) => index.set([a, b, c, a, c, d], i * 6));
+  const corners = Array.from({ length: F }, (_, f) => [...new Set(faces.subarray(f * 4, f * 4 + 4))]);
+  const n = new Uint8Array(count), rim = new Uint8Array(count);
+  for (const [a, b, , g] of sides) { n[a]++; n[b]++; if (g < 0) rim[a] = rim[b] = 1; }
+  function spread(p, size, round) {
+    const out = new Float32Array(total * size);
+    for (let c = 0; c < size; c++) {
+      for (let f = 0; f < F; f++) { let t = 0; const k = corners[f]; for (const a of k) t += p[a * size + c]; out[(count + E + f) * size + c] = t / k.length; }
+      const sum = new Float32Array(count);
+      for (let e = 0; e < E; e++) {
+        const [a, b, f, g] = sides[e], A = p[a * size + c], B = p[b * size + c];
+        out[(count + e) * size + c] = g < 0 || !round ? (A + B) / 2 : (A + B + out[(count + E + f) * size + c] + out[(count + E + g) * size + c]) / 4;
+        if (g < 0) { sum[a] += B; sum[b] += A; }
+        else { if (!rim[a]) sum[a] += A + B; if (!rim[b]) sum[b] += A + B; }
+      }
+      if (round) for (let f = 0; f < F; f++) for (const a of corners[f]) if (!rim[a]) sum[a] += out[(count + E + f) * size + c];
+      for (let i = 0; i < count; i++) { const v = p[i * size + c]; out[i * size + c] = !round || !n[i] ? v : rim[i] ? (6 * v + sum[i]) / 8 : (sum[i] / n[i] + (n[i] - 3) * v) / n[i]; }
+    }
+    return out;
+  }
+  /* Rounding pulls the skin in, so the points are first pushed out by as much: the tape lengths stay. */
+  const skin = p => { const q = spread(p, 3, true), c = new Float32Array(p.length); for (let i = 0; i < c.length; i++) c[i] = 2 * p[i] - q[i]; return spread(c, 3, true); };
+  return { index, skin, plain: (p, size) => spread(p, size, false) };
+}
+
 export async function loadBody() {
   const r = await fetch("body.bin");
   if (!r.ok) throw new Error(r.status);
@@ -27,7 +67,7 @@ export async function loadBody() {
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
   const view = (T, [at, n]) => new T(buffer, start + at, n);
   const rest = Float32Array.from(view(Int16Array, head.position), v => v * head.unit);
-  const index = view(Uint16Array, head.index), arm = view(Uint8Array, head.arm), open = view(Uint8Array, head.open), count = arm.length;
+  const fine = refine(view(Uint16Array, head.faces), head.vertices), index = fine.index, arm = view(Uint8Array, head.arm), open = view(Uint8Array, head.open), count = arm.length;
   const kind = Float32Array.from({ length: count * 2 }, (_, i) => i % 2 ? open[i >> 1] / 255 : i >> 1 >= head.eyes ? 2 : arm[i >> 1] / 255);
   const joint = [0, 0, 0]; let joints = 0;          // where the left arm starts
   for (let i = 0; i < head.eyes; i++) if (rest[i * 3] > 0 && arm[i] > 64 && arm[i] < 192) { joints++; for (let c = 0; c < 3; c++) joint[c] += rest[i * 3 + c]; }
@@ -37,7 +77,17 @@ export async function loadBody() {
   for (let i = head.eyes; i < count; i++) if (rest[i * 3] > 0) { eye[0] += rest[i * 3] / (count - head.eyes) * 2; eye[1] += rest[i * 3 + 1] / (count - head.eyes) * 2; eye[2] = Math.max(eye[2], rest[i * 3 + 2]); }
   const morphs = Object.fromEntries(Object.entries(head.morphs).map(([k, m]) => [k, { at: view(Uint16Array, m.at), by: view(Int16Array, m.by) }]));
 
+  // Neighbours on the skin, and how much each point belongs to the belly, back and hips.
+  const quads = view(Uint16Array, head.faces), seen = new Set(), ties = [], degree = new Uint8Array(count);
+  for (let f = 0; f < quads.length; f += 4) for (let k = 0; k < 4; k++) {
+    const a = quads[f + k], b = quads[f + (k + 1) % 4], key = Math.min(a, b) * 65536 + Math.max(a, b);
+    if (a !== b && !seen.has(key)) { seen.add(key); ties.push(a, b); degree[a]++; degree[b]++; }
+  }
+  const step = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const belt = Float32Array.from({ length: count }, (_, i) => (1 - Math.min(1, arm[i] / 60)) * step(72, 84, rest[i * 3 + 1]) * step(124, 114, rest[i * 3 + 1]));
+
   const add = (p, name, w, sign = 1) => {           // sign -1 takes the same morph away
+    if (!w) return;
     const m = morphs[name + (w < 0 ? "-" : "+")], k = sign * Math.abs(w) * head.unit;
     for (let i = 0; i < m.at.length; i++) for (let c = 0; c < 3; c++) p[m.at[i] * 3 + c] += k * m.by[i * 3 + c];
   };
@@ -45,19 +95,32 @@ export async function loadBody() {
   const around = (p, name) => length(ring(p, name));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, fat = {}) {
-    const names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
-    for (const n in fat) add(p, n, fat[n]);           // the form first, the tape after it
+  function fit(goal, { amounts = {}, mix = {}, soften = 0, from = rest, again = false } = {}) {
+    const names = Object.keys(goal), p = from.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+    for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
+    const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
+      const { fat = 0, muscle = 0 } = mix[n] || {};
+      add(p, n, k * (1 - fat - muscle), sign); add(p, n + "_fat", k * fat, sign); add(p, n + "_muscle", k * muscle, sign);
+    };
     for (let round = 0; round < 12; round++) for (const n of names) {
       const gap = goal[n] - around(p, n);
       if (Math.abs(gap) < .02) continue;
-      add(p, n, w[n], -1);
+      put(n, w[n], -1);
       const none = around(p, n), side = goal[n] >= none ? 1 : -1;
-      add(p, n, side);
+      put(n, side);
       const gain = around(p, n) - none;
-      add(p, n, side, -1);
-      w[n] = side * (goal[n] - none) / gain;
-      add(p, n, w[n]);
+      put(n, side, -1);
+      w[n] = Math.max(-6, Math.min(9, side * (goal[n] - none) / gain));
+      put(n, w[n]);
+    }
+    if (soften && !again) {                           // fat has no edges: even out the change on the trunk, then set the tape again
+      const d = p.map((v, i) => v - rest[i]);
+      for (let k = 0; k < 14; k++) {
+        const m = new Float32Array(d.length);
+        for (let e = 0; e < ties.length; e += 2) for (let c = 0; c < 3; c++) { m[ties[e] * 3 + c] += d[ties[e + 1] * 3 + c]; m[ties[e + 1] * 3 + c] += d[ties[e] * 3 + c]; }
+        for (let i = 0; i < count; i++) if (belt[i]) for (let c = 0; c < 3; c++) d[i * 3 + c] += .6 * soften * belt[i] * (m[i * 3 + c] / degree[i] - d[i * 3 + c]);
+      }
+      return fit(goal, { from: d.map((v, i) => v + rest[i]), again: true, mix });
     }
     return p;
   }
@@ -73,10 +136,11 @@ export async function loadBody() {
     for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     return n;
   }
-  return { rest, index, kind, eye, joint, ring, around, fit, normals };
+  return { rest: fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, nipple: head.nipple, joint, ring, around, fit, normals };
 }
 
 const VERTEX = `
+precision highp float;
 attribute vec3 p, n, rest; attribute vec2 kind;    // kind: arm (2 = eye), openness to light
 uniform vec4 view;            // cos, sin, scale to clip x, scale to clip y
 uniform vec3 grow;            // outline width in clip units, sideways shift
@@ -93,9 +157,43 @@ void main() {
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye; uniform float look;   // style
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief;   // style
 varying vec3 N, R; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
+float grain(vec3 q) {                               // smooth noise, 0 to 1
+  vec3 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f);
+  vec4 a = vec4(noise(i), noise(i + vec3(1, 0, 0)), noise(i + vec3(0, 1, 0)), noise(i + vec3(1, 1, 0)));
+  vec4 b = vec4(noise(i + vec3(0, 0, 1)), noise(i + vec3(1, 0, 1)), noise(i + vec3(0, 1, 1)), noise(i + 1.));
+  vec4 m = mix(a, b, f.z); vec2 k = mix(m.xz, m.yw, f.x); return mix(k.x, k.y, f.y);
+}
+float cloud(vec3 q) {                               // the same without any grid to see: two turned layers
+  mat3 m = mat3(.36, .48, -.8, -.8, .6, 0., .48, .64, .6);
+  return grain(m * q) * .6 + grain(m * m * q * 1.9 + 5.) * .4;
+}
+float line(float d, float w) { d /= w; return exp(-d * d); }
+/* Height of muscles and bones under the skin, in cm: abdominals, ribs, collarbones, spine, shoulder blades, arms, thighs. */
+float under(vec3 r) {
+  float x = abs(r.x), y = r.y, h = 0., body_ = step(K.x, .5), frontal = smoothstep(2., 7., r.z) * body_, rear = smoothstep(0., -4., r.z) * body_;
+  h -= .55 * line(x, .75) * line(y - 107.6, .95) * frontal;                             // navel
+  float edge = 7.2 + .035 * (y - 98.) - .9 * smoothstep(110., 98., y), belly = smoothstep(95., 101., y) * smoothstep(128., 121., y);
+  float inside = smoothstep(edge + .8, edge - 1., x);
+  h -= relief.x * frontal * belly * (.32 * line(x, 1.1) + .34 * line(x - edge, 1.7) + inside * .2 * (line(y - 109.2 - .06 * x + .5 * sin(r.x * .5), 1.2) + line(y - 115.4 - .1 * x - .4 * sin(r.x * .6 + 1.), 1.2) + line(y - 121. - .12 * x, 1.4)));
+  float ribs = (y - 121.) + .42 * x - .25 * (r.z - 8.);                                  // they run down towards the front
+  h += relief.x * .10 * sin(ribs * 1.45) * smoothstep(9.5, 12.5, x) * smoothstep(110., 114., y) * smoothstep(126., 121., y) * smoothstep(-2., 3., r.z) * body_;
+  h += relief.y * (.09 + .10 * grain(r * .16)) * sin((y + .35 * x * clamp(r.z / 7., -1., 1.)) * 1.6) * smoothstep(4., 11., x) * smoothstep(110., 115., y) * smoothstep(138., 128., y) * body_;
+  h += relief.y * .35 * frontal * line(y - 119. + .95 * (x - 3.), 1.6) * smoothstep(1., 3., x) * smoothstep(14., 11., x);   // edge of the ribs
+  float bone = max(relief.y, .45 * relief.x);
+  h += bone * .5 * line(y - 146. - .13 * x, 1.1) * smoothstep(1.5, 3.5, x) * smoothstep(19., 15., x) * step(0., r.z);
+  h -= bone * .5 * line(y - 149.2 - .13 * x, 1.7) * smoothstep(3., 6., x) * smoothstep(15., 11., x) * step(0., r.z);
+  h += rear * line(x, .8) * smoothstep(96., 102., y) * smoothstep(150., 144., y) * (relief.y * (.16 + .09 * sin(y * 1.6)) - .4 * relief.x);
+  h += rear * bone * .55 * (line(x - 7.5 - .12 * (y - 124.), 1.3) * smoothstep(121., 125., y) * smoothstep(141., 136., y));
+  h += relief.y * .5 * smoothstep(1., 7., r.z) * line(y - 99.5 - .55 * (x - 13.), 1.2) * smoothstep(9., 12., x) * body_;             // hip bone
+  h -= relief.z * .13 * line(y - 128. + 1.1 * sqrt((r.z - 1.) * (r.z - 1.) + 6.), 2.4) * smoothstep(.45, .8, K.x) * smoothstep(118., 122., y);    // under the shoulder muscle
+  float leg = smoothstep(57., 62., y) * smoothstep(90., 80., y) * step(K.x, .5) * smoothstep(1., 7., r.z);
+  h -= relief.w * .16 * leg * (line(x - 12.5 - .12 * (70. - y), 1.8) + line(x - 17.5 - .1 * (70. - y), 1.8));
+  return h;
+}
+float near(vec3 at, float size) { vec3 d = (vec3(abs(R.x), R.yz) - at) / size; return exp(-dot(d, d)); }
 void main() {
   bool isEye = K.x > 1.5;
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
@@ -113,23 +211,57 @@ void main() {
     gl_FragColor = vec4(c * light * (1. - .38 * edge) * mix(.72, 1.06, open) + .05 * shine, 1.); return;
   }
   // Realistic: skin that lets some light through, short hair, brows, lips and eyes.
+  if (!isEye) {                                   // lean the surface where muscles, bones and pores make it uneven
+    float here = under(R), s = .25; vec3 g = vec3(under(R + vec3(s, 0., 0.)), under(R + vec3(0., s, 0.)), under(R + vec3(0., 0., s))) - here; g /= s;
+    float pore = grain(R * 6.); g += .05 * (vec3(grain(R * 6. + vec3(.3, 0., 0.)), grain(R * 6. + vec3(0., .3, 0.)), grain(R * 6. + vec3(0., 0., .3))) - pore) / .3 * (1. - shorts);
+    g *= mix(1., .35, shorts);
+    g = vec3(g.x * view.x + g.z * view.y, g.y, g.z * view.x - g.x * view.y); g -= dot(g, n) * n;
+    float size = length(g); n = normalize(n - g * min(1., 1.1 / max(size, .001)));
+    key = dot(n, normalize(vec3(-.55, .6, .6)));
+    open *= clamp(1. + .35 * here, .7, 1.1);
+  }
+  open = mix(open, max(open, .55), smoothstep(150., 155., R.y));
   float x = abs(R.x);
   vec2 e = vec2(x - eye.x, R.y - eye.y);
   float front = step(eye.z - 3.5, R.z);
   float back = eye.z - R.z;                         // forehead 0, back of the head about 18
-  float hairline = eye.y + 5.9 - .05 * x * x * step(back, 6.) + .12 * noise(R * vec3(5., 1., 5.)) - 4.6 * smoothstep(4.5, 7.5, back) - 5. * smoothstep(10.5, 15., back);
-  float ear = smoothstep(7.7, 7.9, x) * step(R.y, eye.y + 2.2) * step(6., back) * step(back, 13.);
-  float hair = smoothstep(-.4, .5, R.y - hairline) * (1. - ear) * step(eye.y - 6., R.y);
+  float hairline = eye.y + 5.9 - .05 * x * x * smoothstep(9., 3., back) + .5 * grain(R * 1.1) + .35 * grain(R * 4.) - 4.6 * smoothstep(4.5, 7.5, back) - 5. * smoothstep(10.5, 15., back);
+  float ear = smoothstep(7.5, 8., x) * smoothstep(eye.y + 3., eye.y + 1.8, R.y) * smoothstep(eye.y - 7.5, eye.y - 6., R.y) * smoothstep(5.2, 6.2, back) * smoothstep(13.6, 12.6, back);
+  float hair = smoothstep(-.8, .8, R.y - hairline) * (1. - ear) * step(eye.y - 6., R.y);
   float brow = front * smoothstep(.42, .2, abs(e.y - 1.5 - .1 * e.x + .05 * e.x * e.x)) * smoothstep(2.3, 1.7, abs(e.x - .1));
   float lips = front * smoothstep(.75, .45, abs(R.y - eye.y + 7.05)) * smoothstep(2.5, 1.9, x);
   c = mix(c, c * vec3(.90, .62, .60), lips * .7);
-  c *= 1. - .035 * noise(R * 6.) * (1. - shorts);
+  float bare = (1. - shorts) * (isEye ? 0. : 1.), foldy = 0.;
+  if (bare > 0.) {
+    // Skin is never one colour: slow patches, fine mottling, and more blood where it is thin or used.
+    float patchy = cloud(R * .13), fine = grain(R * 1.3) * .5 + grain(R * 3.1 + 3.) * .5;
+    float blood = .8 * near(vec3(15., 48., 6.), 5.5) + .55 * smoothstep(12., 0., R.y) + .9 * smoothstep(.55, 1., K.x) * smoothstep(100., 86., R.y)
+      + .8 * near(vec3(eye.x + 1.6, eye.y - 4., eye.z - 1.), 2.6) + .8 * near(vec3(0., eye.y - 3.4, eye.z + 1.5), 1.6) + .7 * ear;
+    c *= mix(vec3(1.05, .965, .93), vec3(.965, 1.02, 1.05), patchy);
+    c *= 1. - .10 * (fine - .5);
+    c *= mix(vec3(1.), vec3(1.02, .87, .84), clamp(blood, 0., 1.) * .5);
+    c *= mix(vec3(1.), vec3(.97, .93, .90), .5 * smoothstep(118., 150., R.y) * smoothstep(-.2, .8, n.y));   // sun on the shoulders
+    vec2 o = vec2(x - nipple.x, R.y - nipple.y); float r = length(o * vec2(1., 1.12)) + .25 * (grain(R * 2.5) - .5);
+    float breast = step(0., R.z) * step(K.x, .5);
+    c = mix(c, c * vec3(.80, .60, .55), breast * smoothstep(1.6, .8, r) * .7);
+    c = mix(c, c * vec3(.86, .74, .70), breast * smoothstep(.55, .25, r) * .7);
+    c = mix(c, c * vec3(.90, .90, .92), front * smoothstep(eye.y - 5., eye.y - 7.5, R.y) * smoothstep(eye.y - 13., eye.y - 10.5, R.y) * .55 * (1. - lips));   // beard shadow
+    foldy = fine - .5;
+  } else if (!isEye) {
+    float band = smoothstep(94.3, 94.5, R.y), hem = smoothstep(70.3, 70.1, R.y);
+    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, abs(R.y - 94.3)) - .12 * smoothstep(.22, .0, abs(R.y - 70.2)) + .03 * hem;
+  }
   c = mix(c, vec3(.16, .12, .10) * (.85 + .4 * noise(R * vec3(9., 2.5, 9.))), max(hair * .88, brow * .75));
   if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
-  float soft = isEye ? 0. : 1.;
-  vec3 wrap = vec3(.38, .20, .14) * soft, lit = clamp((vec3(key) + wrap) / (1. + wrap), 0., 1.);
-  vec3 light = vec3(.27, .27, .31) * mix(.35, 1.1, open) + vec3(.92, .87, .80) * lit * mix(.55, 1., open) + vec3(.13, .15, .19) * fill * open + .10 * sky * open;
-  gl_FragColor = vec4(c * light * (1. - .30 * edge) + (isEye ? .5 : .07) * shine * (1. - hair) * (1. - shorts), 1.);
+  // Light goes a little way into skin: red reaches furthest round the edge of the shadow.
+  vec3 wrap = bare * vec3(.42, .25, .20), lit = clamp((vec3(key) + wrap) / (1. + wrap), 0., 1.); lit = lit * lit * (1.4 - .4 * lit);
+  vec3 light = vec3(.38, .36, .37) * mix(.34, 1.1, open) + vec3(.86, .83, .79) * lit * mix(.5, 1., open) + vec3(.15, .17, .21) * fill * open + vec3(.09, .10, .12) * sky * open;
+  light += bare * vec3(.07, .015, .012) * (1. - open);
+  vec3 h1 = normalize(vec3(-.55, .6, .6) + vec3(0., 0., 1.)), h2 = normalize(vec3(.9, .1, .35) + vec3(0., 0., 1.));
+  float gloss = (.75 + 1.4 * foldy) * (.035 * pow(max(dot(n, h1), 0.), 12.) + .07 * pow(max(dot(n, h1), 0.), 55.) + .05 * pow(max(dot(n, h2), 0.), 20.));
+  float rim = .10 * edge * (.4 + .6 * sky) * open;
+  vec3 col = c * light * (1. - .22 * edge) + bare * (1. - hair) * (gloss + rim * vec3(1., .86, .78)) + (isEye ? .5 * shine : 0.);
+  gl_FragColor = vec4(col, 1.);
 }`;
 
 const rgb = name => {
@@ -147,19 +279,19 @@ export function makeRenderer(canvas, body) {
     gl.attachShader(program, sh);
   }
   gl.linkProgram(program); gl.useProgram(program);
-  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), look: at("look"), joint: at("joint") };
+  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), joint: at("joint") };
   const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
   const rest = buffer(body.rest), kind = buffer(body.kind);
   const triangles = buffer(body.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
   const now = { p: buffer(body.rest, gl.DYNAMIC_DRAW), n: buffer(body.rest, gl.DYNAMIC_DRAW) }, old = { p: buffer(body.rest), n: buffer(body.rest) }, tape = buffer(new Float32Array(3), gl.DYNAMIC_DRAW);
   const use = (name, b, size) => { const l = gl.getAttribLocation(program, name); if (l < 0) return; if (!b) { gl.disableVertexAttribArray(l); gl.vertexAttrib3f(l, 0, 0, 0); return; } gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); };
-  const set = (o, p) => { gl.bindBuffer(gl.ARRAY_BUFFER, o.p); gl.bufferData(gl.ARRAY_BUFFER, p, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, o.n); gl.bufferData(gl.ARRAY_BUFFER, body.normals(p), gl.DYNAMIC_DRAW); };
+  const set = (o, coarse) => { const p = body.skin(coarse); gl.bindBuffer(gl.ARRAY_BUFFER, o.p); gl.bufferData(gl.ARRAY_BUFFER, p, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, o.n); gl.bufferData(gl.ARRAY_BUFFER, body.normals(p), gl.DYNAMIC_DRAW); };
   const mesh = o => { use("p", o.p, 3); use("n", o.n, 3); use("rest", rest, 3); use("kind", kind, 2); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles); gl.drawElements(gl.TRIANGLES, body.index.length, gl.UNSIGNED_SHORT, 0); };
 
   return {
     shape: p => set(now, p), other: p => set(old, p),
     /* views: [{ turn, x }] with x the middle in px; rings: [{ loop, on, site }]; style: 0 mannequin, 1 realistic, 2 flat. */
-    draw({ W, H, k }, views, rings, outline, style) {
+    draw({ W, H, k }, views, rings, outline, style, relief = [0, 0, 0, 0]) {
       const d = Math.min(3, devicePixelRatio || 1);
       if (canvas.width !== Math.round(W * d) || canvas.height !== Math.round(H * d)) { canvas.width = Math.round(W * d); canvas.height = Math.round(H * d); }
       canvas.style.width = W + "px"; canvas.style.height = H + "px";
@@ -167,7 +299,7 @@ export function makeRenderer(canvas, body) {
       gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const [skin, cloth] = [["--skin", "--cloth"], ["--tone", "--cloth"], ["--flat", "--flat2"]][style].map(rgb);
-      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye);
+      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief);
       for (const { turn, x, bare } of views) {
         const shift = 2 * x / W - 1;
         gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
@@ -176,7 +308,7 @@ export function makeRenderer(canvas, body) {
         mesh(now);
         for (const { loop, on, site } of rings) {
           if (bare && site.startsWith("arm")) continue;
-          const h = on ? .85 : .4, out = [], cx = loop.reduce((t, q) => t + q[0], 0) / loop.length, cz = loop.reduce((t, q) => t + q[2], 0) / loop.length;
+          const h = .4 + .45 * on, out = [], cx = loop.reduce((t, q) => t + q[0], 0) / loop.length, cz = loop.reduce((t, q) => t + q[2], 0) / loop.length;
           for (let i = 0; i <= loop.length; i++) {
             const [px, y, z] = loop[i % loop.length], l = Math.hypot(px - cx, z - cz) || 1, g = 1 + .45 / l;
             out.push(cx + (px - cx) * g, y - h, cz + (z - cz) * g, cx + (px - cx) * g, y + h, cz + (z - cz) * g);
@@ -184,7 +316,8 @@ export function makeRenderer(canvas, body) {
           gl.bindBuffer(gl.ARRAY_BUFFER, tape); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(out), gl.DYNAMIC_DRAW);
           for (const n of ["n", "rest", "kind"]) use(n, null);
           use("p", tape, 3);
-          gl.uniform4f(U.flat, ...rgb(on ? (style === 2 ? "--ink" : "--s1") : "--tape"), 1);
+          const lit = rgb(style === 2 && on === 1 ? "--ink" : "--s1"), plain = rgb("--tape");
+          gl.uniform4f(U.flat, ...plain.map((v, c) => v + (lit[c] - v) * on), 1);
           gl.drawArrays(gl.TRIANGLE_STRIP, 0, out.length / 3);
         }
         if (outline) {

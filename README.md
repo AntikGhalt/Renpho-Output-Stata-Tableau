@@ -15,7 +15,7 @@ still in this repository's history.
 | `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`. Add a row for each new session |
 | `data/inbox/` | Drop an app export here to add it by hand |
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
-| `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the simple and adaptive models with their forecasts, and the skinfolds |
+| `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the simple and adaptive models with their forecasts, and the skinfolds; and `site/past.json`, what both models would have forecast on past dates |
 | `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
 | `site/` | The website, published by Vercel |
 | `tools/build_body.py` | Makes the 3D body (`site/body.bin`) from MakeHuman assets (CC0). Not part of the weekly update |
@@ -36,7 +36,7 @@ In the Renpho app, "Custom" is the high hip. Skinfolds saved as Custom 1
 
 ```
 pip install -r requirements.txt pytest
-python -m pipeline.update                   # rebuild site/data.json
+python -m pipeline.update                   # rebuild site/data.json and site/past.json
 python -m pipeline.update --import file.csv # add an app export
 python -m pytest
 python -m http.server -d site               # open http://localhost:8000

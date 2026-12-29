@@ -117,7 +117,7 @@ for s_,k,sign in (('left','L',1),('right','R',-1)):
     c,d=J(f'upperleg01.{k}____head'),J(f'lowerleg01.{k}____head')
     t=((v-c)@(d-c))/((d-c)@(d-c)); away=v-(c+t[:,None]*(d-c)); away[:,1]=0
     away[:,0]*=np.where(away[:,0]*sign<0,.65,1)          # less towards the other leg
-    fade=smoothstep((t+.32)/.42)*(1-smoothstep((t-.22)/.66))*smoothstep(X*sign/.12)*torso
+    fade=smoothstep((t+.32)/.42)*(1-.72*smoothstep((t-.22)/.75))*(1-smoothstep((t-.95)/.4))*smoothstep(X*sign/.12)*torso
     for q,z in (('+',1),('-',-1)): put(f'thigh_{s_}{q}',away*(fade*z*.12)[:,None])
 for q,t in (('+','incr'),('-','decr')): put('shoulders'+q,posed(target(f'measure/measure-shoulder-dist-{t}')))
 # Rings the tape follows: where a plane through c, square to n, cuts the skin.
@@ -148,10 +148,11 @@ def build(m,w,extra):
     b=pose(b); f=b[body][:,1].min(); return (b-[0,f,0])*178/np.ptp(b[body][:,1])
 def limb(part,kind): return [(f'armslegs/{a}-{part}-{kind}',1.) for a in 'lr']
 here=build(.5,.5,[])
-soft=build(.0,1.,[('stomach/stomach-tone-decr',1.),('buttocks/buttocks-volume-incr',.4),('torso/torso-muscle-pectoral-decr',.6)]
+soft=build(.0,1.,[('stomach/stomach-tone-decr',.8),('buttocks/buttocks-volume-incr',.4),('torso/torso-muscle-pectoral-decr',.6)]
            +limb('upperarm','fat-incr')+limb('upperarm','muscle-decr')+limb('upperleg','fat-incr')+limb('upperleg','muscle-decr')+limb('lowerarm','fat-incr')+limb('lowerleg','fat-incr'))
-hard=build(1.,.25,[('stomach/stomach-tone-incr',1.),('torso/torso-muscle-pectoral-incr',.7),('torso/torso-muscle-dorsi-incr',.6)]
-           +limb('upperarm','muscle-incr')+limb('upperarm-shoulder','muscle-incr')+limb('upperleg','muscle-incr')+limb('lowerarm','muscle-incr')+limb('lowerleg','muscle-incr'))
+hard=build(1.,.35,[('stomach/stomach-tone-incr',.8),('torso/torso-muscle-pectoral-incr',.5),('torso/torso-muscle-dorsi-incr',.35)]
+           +[(n,k*.5) for n,k in limb('upperarm','muscle-incr')+limb('upperarm-shoulder','muscle-incr')+limb('upperleg','muscle-incr')+limb('lowerarm','muscle-incr')+limb('lowerleg','muscle-incr')])
+thin=build(.0,.0,[('stomach/stomach-tone-incr',.3)])
 def around(q,ring):
     p=np.array([q[a]*(1-t)+q[b]*t for a,b,t in ring]); p=p[np.lexsort((p[:,2],p[:,0]))]
     def half(l):
@@ -188,36 +189,86 @@ def same_tape(q):
 keep=(1-ramp(Y,6.5,7.2))*(1-crotch)                  # the head stays the same person
 hands=1-np.clip((np.abs(X)-3.4)/.5,0,1)*arms; feet=ramp(P_all[:,1],8,16)
 legs=(1-smoothstep((P_all[:,1]-78)/16))*(1-arms).clip(0,1)
+round_=build(.5,1.,[])-here; round_-=round_[(h_:=P_all[:,1])>176].mean(0); gaunt=build(.5,.0,[])-here; gaunt-=gaunt[h_>176].mean(0)
 masks={'fat_belly':(1-legs)*(1-arms).clip(0,1),'fat_arm':arms*hands,'fat_thigh':legs*feet}
 # Where fat may show. The upper back, the top of the shoulders and the knees hold little of it in men,
 # and nothing measured holds them in place there, so the soft body changes them less.
 h=P_all[:,1]; behind=ramp(-(Z-.1),0,.5)
 knee=(J('lowerleg01.L____head')[1]-floor)*K
 calm=(1-.75*np.exp(-((h-knee-4)/9)**2)*(1-arms).clip(0,1))*(1-.85*ramp(h,128,142))*(1-.7*behind*ramp(h,104,116))
+# Even out a change over the skin, so that no crease or edge of a single shape target stays.
+ea=np.array([(i,j) for i in range(N0) for j in nb[i]]); deg=np.bincount(ea[:,0],minlength=N0).clip(1)[:,None]
+def even(d,n):
+    d=d.copy()
+    for _ in range(n):
+        m=np.zeros((N0,3))
+        for c in range(3): m[:,c]=np.bincount(ea[:,0],d[ea[:,1],c],minlength=N0)
+        d[:N0]+=.5*(m/deg-d[:N0])
+    return d
+trunk_=(1-legs)*(1-arms).clip(0,1)
+def store(name,d,opposite=None):
+    morph[name+'+']=(d*keep[:,None])[order]
+    morph[name+'-']=(-d*keep[:,None] if opposite is None else opposite*keep[:,None])[order]
+def report(name,d): print(name,{n:round(float(around(here+d,rings[n])-around(here,rings[n])),1) for n in rings if n[-5:]!='right'})
+for name,q,rounds in (('fat',soft,5),('muscle',hard,4),('thin',thin,4)):
+    d=same_tape(q)-here
+    if name=='fat': d*=calm[:,None]
+    if name=='thin': d*=(1-.6*ramp(h,128,142))[:,None]
+    if name=='muscle': d[:,0]*=np.where((d[:,0]*np.sign(here[:,0])<0)&(h<84),.35,1)   # less towards the other leg
+    d=even(d,rounds); report(name,d)
+    for n,w_ in masks.items(): morph[n.replace('fat',name)+'+']=(d*(w_*keep)[:,None])[order]
 # Fat on the chest: the difference between two breast shapes of the MakeHuman assets, small and low on the
 # front of the chest, made to fit the same tape as the rest.
 def cup(k): return target(f'breast/female-young-averagemuscle-maxweight-{k}cup-minfirmness')
 gland=cup('max')-cup('min')
-q=pose(base+gland*.42); q=(q-[0,floor,0])*K
-bust=(same_tape(q)-here)*(1-arms).clip(0,1)[:,None]
-morph['breast+']=(bust*keep[:,None])[order]; morph['breast-']=morph['breast+']*0
-print('breast',{n:round(float(around(here+bust,rings[n])-around(here,rings[n])),1) for n in rings},'forward cm',round(float((cm(gland*.42)[:,2]).max()),1),'at',h[np.argmax(gland[:,2])].round())
-for sign_,q in (('+',soft),('-',hard)):
-    d=same_tape(q)-here
-    if sign_=='+': d*=calm[:,None]
-    for n,w_ in masks.items(): morph[n+sign_]=(d*(w_*keep)[:,None])[order]
-    print(sign_,{n:round(float(around(here+d,rings[n])-around(here,rings[n])),1) for n in rings})
+bust=(same_tape((pose(base+gland*.42)-[0,floor,0])*K)-here)*(1-arms).clip(0,1)[:,None]
+bust=even(bust,9)*1.15; morph['breast+']=(bust*keep[:,None])[order]
+# Fat over the hips (love handles): out to the sides and a little to the back, just over the waistband, steep below.
+cz=float(np.mean([middle(here,rings[n])[2] for n in ('abdomen','high_hip')])); px,pz=here[:,0],here[:,2]-cz
+angle=np.degrees(np.arctan2(np.abs(px),pz)); out=np.stack([px,0*px,pz],1)/np.maximum(np.hypot(px,pz),1e-6)[:,None]
+def bump(level,down,up,at,wide_): return np.exp(-((h-level)/np.where(h<level,down,up))**2)*np.exp(-((angle-at)/wide_)**2)*trunk_
+flank=out*(bump(105,6,15,118,48)*3.4)[:,None]; flank[:,1]-=bump(103,6,12,112,42)*1.0
+apron=out*(bump(105,8,15,0,62)*3.)[:,None]; apron[:,1]-=bump(102,4,8,0,48)*1.4
+f_=even(same_tape(here+flank)-here,4)*trunk_[:,None]; report('flank',f_); morph['flank+']=(f_*keep[:,None])[order]
+f_=even(same_tape(here+apron)-here,2)*trunk_[:,None]; report('apron',f_); morph['apron+']=(f_*keep[:,None])[order]
+# Where a longer tape goes. A site has its plain change, and two others: as fat and as muscle.
+def level(n): return middle(here,rings[n])[1]
+def grow(n,up,down,parts,trunk_=trunk_): return out*(sum(k*np.exp(-((h-level(n)-dy)/np.where(h<level(n)+dy,down,up))**2)*np.exp(-((angle-at)/w)**2) for at,w,k,dy in parts)*trunk_)[:,None]
+store('waist_fat',grow('waist',17,10,[(0,60,1.9,2),(100,48,2.3,0),(180,45,.8,0)]))
+store('abdomen_fat',grow('abdomen',8,7,[(0,55,2.2,0),(108,50,2.5,0),(180,45,.9,0)]))
+store('high_hip_fat',grow('high_hip',7,7,[(0,55,1.7,0),(108,55,2.7,0),(180,50,1.1,0)]),-grow('high_hip',7,7,[(0,60,1.1,0),(105,50,.75,0),(180,55,2.6,0)]))
+store('hips_fat',even(grow('hips',5.5,14,[(0,60,1.7,0),(95,50,.45,-1),(170,55,2.9,-1)],(1-arms).clip(0,1)*np.where(h>94,1,1-(1-smoothstep((np.abs(here[:,0])-5)/9))*ramp(-h,-96,-88))),6))
+trunkarm=(1-arms).clip(0,1)[:,None]
+# Muscle grows as between the average and the muscular MakeHuman body, over the whole region and not in one bulge.
+power=(build(1.,.5,[])-here); power[:,1]*=.3; power[:,2]*=np.where((power[:,2]<0)&(h>105),.5,1)
+store('chest_muscle',.45*even(power,10)*trunkarm*np.exp(-((h-level('chest')-2)/20)**2)[:,None]+even(grow('chest',16,14,[(35,40,.8,3),(110,45,1.7,3),(165,40,.9,6)]),6)*trunkarm)
+store('chest_fat',.22*even((pose(base+gland*.42)-pose(base))*K,5)*trunkarm+even(grow('chest',14,24,[(0,50,.9,-2),(95,50,1.5,-3),(180,50,.7,0)]),4))
+store('shoulders_muscle',even(power,8)*(np.exp(-((h-level('shoulders'))/13)**2)*(1-ramp(np.abs(here[:,0]),32,40)))[:,None]+.6*even(wide,30))
+for n,w_ in (('arm',arms*hands),('thigh',legs*ramp(h,knee-14,knee+4)),('calf',legs*feet*(1-ramp(h,knee-6,knee+8)))):
+    d=even(power,10)*w_[:,None]
+    if n=='thigh':                                   # front and back of the thigh, long towards the knee
+        full=np.zeros_like(here)
+        for s_ in ('left','right'):
+            t_=np.zeros_like(here); t_[order]=morph[f'thigh_{s_}+']; full+=t_
+        d=.35*d+even(full*[.8,1,1.25],6)
+    for s_,m_ in (('left',L),('right',Rr)): store(f'{n}_{s_}_muscle',d*m_[:,None])
+# Wider shoulders take the sides of the chest with them, so that no gap opens under the arms.
+for q in '+-':
+    full=np.zeros_like(here); full[order]=morph['shoulders'+q]; morph['shoulders'+q]=even(full,30)[order]
+    full=np.zeros_like(here); full[order]=morph['chest'+q]; morph['chest'+q]=even(full,15)[order]
+for q,d in (('fat',round_),('thin',gaunt)): morph[q+'_face+']=(even(d,2)*(ramp(h,150,157)*(1-ramp(h,170,176)))[:,None])[order]
 tri=[]
 new={v:i for i,v in enumerate(order)}
+faces=[]
 for f in G['body']+G['helper-l-eye']+G['helper-r-eye']:
-    f=[new[i] for i in f]
+    f=[new[i] for i in f]; faces+=f if len(f)==4 else f+[f[0]]
     tri+=[f[0],f[1],f[2]]+([f[0],f[2],f[3]] if len(f)==4 else [])
 # File: JSON header, then the arrays. Positions are in 1/100 cm.
 blob=b''; head={'vertices':N,'unit':.01}
 def add(a):
     global blob
     blob+=b'\0'*(-len(blob)%4); o=len(blob); blob+=a.tobytes(); return [o,a.size]
-head['position']=add(np.round(P*100).astype('<i2')); head['index']=add(np.array(tri,dtype='<u2'))
+head['position']=add(np.round(P*100).astype('<i2')); head['faces']=add(np.array(faces,dtype='<u2'))
 head['arm']=add(np.round(arms[order]*255).astype('u1'))
 # How open each point is to light from around: points hidden from many sides are darker.
 rng=np.random.default_rng(1); T3=np.array(tri).reshape(-1,3); area=np.linalg.norm(np.cross(P[T3[:,1]]-P[T3[:,0]],P[T3[:,2]]-P[T3[:,0]]),axis=1)
@@ -240,6 +291,8 @@ for _ in range(2):                                  # even out the noise
         for b_ in range(3): np.add.at(m,T3[:,a_],ao[T3[:,b_]]); np.add.at(c_,T3[:,a_],1)
     ao=m/np.maximum(c_,1)
 head['open']=add(np.round(ao*255).astype('u1'))
+nip=int(np.argmax(np.where((X>0)&(Y>3.5)&(Y<5),gland[:,2],-9)))
+head['nipple']=[round(float(x),2) for x in P_all[nip]]; print('nipple',head['nipple'])
 head['eyes']=N-len(eyes)
 head['morphs']={}
 for k,d in morph.items():
