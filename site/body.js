@@ -21,7 +21,7 @@ export function makeBody(data, openPart, weightNear) {
   const near = (k, d) => maps[k].get(d) ?? [...data.girths[k]].sort((a, b) => Math.abs(ms(a[0]) - ms(d)) - Math.abs(ms(b[0]) - ms(d)))[0][1];
   let date = days.at(-1), base = "", site = "waist", run = 0;
   let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, model = 0;
-  let edits = null, before = base;                  // values being tried out, and the comparison to go back to
+  let edits = null;                                 // values being tried out
 
   const sizes = d => Object.fromEntries(SHAPED.map(k => {
     const m = mean(k), c = m + ((d === "now" ? edits?.[k] ?? near(k, date) : near(k, d)) - m) * Number($("bodyscale").value);
@@ -39,8 +39,7 @@ export function makeBody(data, openPart, weightNear) {
   const cm = (name, v, sure) => `${!sure && guess(name, date) ? "≈" : ""}${v.toFixed(guess(name, date) && !sure ? 0 : 1)}`;
 
   $("bodyedit").onclick = () => {
-    if (edits) { edits = null; base = before; } else { edits = {}; before = base; base = date; }
-    $("bodybase").value = base;
+    edits = edits ? null : {};
     draw();
   };
   /* Try a value for one site; null puts the measured one back. */
@@ -126,7 +125,7 @@ export function makeBody(data, openPart, weightNear) {
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
     const undos = [];
     for (const name of list) {
-      const side = sideOf(name, back), on = name === site, v = value(name), old = both ? maps[name].get(base) : null;
+      const side = sideOf(name, back), on = name === site, v = value(name), old = both ? maps[name].get(base) : edits?.[name] != null ? near(name, date) : null;   // a trial value shows its change
       const y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
       const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
@@ -203,7 +202,7 @@ export function makeBody(data, openPart, weightNear) {
 
   function controls() {
     $("bodymodel").replaceChildren(...MODELS.map(([name, id]) => toggle(name, model === id, () => { model = id; if (id === 2) { spin++; turn = Math.cos(turn) < -.02 ? Math.PI : 0; } views(); draw(true); })));
-    $("bodydates").replaceChildren(...days.map(d => toggle(day(ms(d)), d === date, () => { date = d; if (edits) { edits = {}; base = d; $("bodybase").value = d; } draw(); })));
+    $("bodydates").replaceChildren(...days.map(d => toggle(day(ms(d)), d === date, () => { date = d; if (edits) edits = {}; draw(); })));
     const dates = $("bodydates"), chosen = dates.querySelector("[aria-pressed=true]");
     dates.scrollLeft = chosen.offsetLeft - dates.offsetLeft - dates.clientWidth / 2 + chosen.offsetWidth / 2;
     $("bodyedit").textContent = edits ? "Stop editing" : "Edit measurements";
