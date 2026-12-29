@@ -132,7 +132,7 @@ export function toggle(name, pressed, act, attrs = {}, ...kids) {
 export const facts = rows => rows.map(([label, value]) => el("div", {}, el("div", { class: "label" }, label), el("div", { class: "value" }, value)));
 
 export function siteName(site) {
-  if (site === "shoulder_width") return "Shoulder width";
+  if (site === "shoulders_old") return "Shoulders, old method";
   const [base, side] = site.split("_"), name = base[0].toUpperCase() + base.slice(1);
   return side ? (/\d/.test(side) ? `${name} ${side}` : `${side[0].toUpperCase() + side.slice(1)} ${base}`) : name;
 }

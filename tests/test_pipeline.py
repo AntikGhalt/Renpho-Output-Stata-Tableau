@@ -76,6 +76,13 @@ def test_tape_measurements_leave_out_sites_not_measured():
                                  "arm_left": [["2024-06-27", 33.0]]}
 
 
+def test_old_ways_of_measuring_shoulders_are_converted():
+    frame = pd.DataFrame({"datetime": pd.to_datetime(["2022-12-18", "2023-03-09", "2026-12-28"]), "shoulders": [49.0, 58.0, 127.3]})
+    assert build.tape(frame) == {
+        "shoulders": [["2022-12-18", 123.0], ["2023-03-09", 125.0], ["2026-12-28", 127.3]],
+        "shoulders_old": [["2022-12-18", 49.0], ["2023-03-09", 58.0]]}
+
+
 def test_later_session_on_the_same_day_corrects_the_earlier_one():
     frame = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:19", "2026-12-28 00:35"]),
                           "hips": [95.9, 99.5], "waist": [95.5, np.nan], "shoulders": [47.0, 127.3]})

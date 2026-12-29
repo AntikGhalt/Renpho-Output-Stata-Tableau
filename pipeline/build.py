@@ -4,7 +4,17 @@ from pathlib import Path
 
 from . import measures as m
 
-SHOULDER_WIDTH_BELOW = 80
+# Three ways of measuring the shoulders are in the data, in cm:
+#   47-49  straight across, until December 2022
+#   57-59  across, with the tape rounded behind the shoulders, 2023
+#   127    all the way around, from December 2026
+# Older values are turned into the last way. On 28 Dec 2026 the second way gave
+# about 59 where the third gave 127.3. The first way was never taken together
+# with another, so it is joined to the second through the chest: shoulders are
+# assumed to have changed like the chest from 18 Dec 2022 (49 cm, chest 108.5)
+# to 9 Mar 2023 (58 cm, chest 110).
+ROUNDED = 127.3 / 59
+STRAIGHT = 58 * ROUNDED * (108.5 / 110) / 49
 OUT = Path(__file__).resolve().parent.parent / "site" / "data.json"
 
 
@@ -22,11 +32,10 @@ def tape(girths):
     days = girths.assign(date=girths["datetime"].dt.normalize()).drop(columns="datetime") \
         .groupby("date").last().reset_index()
     if "shoulders" in days:
-        # Until 2023 the width across the shoulders was saved here (47-58 cm),
-        # later the distance around them (127 cm). They cannot be compared.
-        width = days["shoulders"] < SHOULDER_WIDTH_BELOW
-        days["shoulder_width"] = days["shoulders"].where(width)
-        days["shoulders"] = days["shoulders"].where(~width)
+        old = days["shoulders"] < 80
+        days["shoulders_old"] = days["shoulders"].where(old)
+        factor = days["shoulders"].lt(53).map({True: STRAIGHT, False: ROUNDED})
+        days["shoulders"] = days["shoulders"].where(~old, (days["shoulders"] * factor).round())
     out = {site: _points(days, "date", site) for site in days.columns[1:]}
     return {site: points for site, points in out.items() if points}
 

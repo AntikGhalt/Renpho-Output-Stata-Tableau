@@ -85,11 +85,21 @@
         <div class="controls">
           <div class="legend dates" id="bodydates" role="group" aria-label="Date of the measurements"></div>
           <label>Compare with <select id="bodybase"></select></label>
-          <label>Shape <select id="bodyscale"><option value="2">Changes doubled</option><option value="1">Real proportions</option></select></label>
+          <label>Shape <select id="bodyscale"><option value="1">Real proportions</option><option value="2">Changes doubled</option></select></label>
         </div>
-        <div class="segmented" id="bodyturn" role="group" aria-label="Side of the body"></div>
+        <div class="controls middle">
+          <div class="segmented" id="bodymodel" role="group" aria-label="Model"></div>
+          <div class="segmented" id="bodyturn" role="group" aria-label="Side of the body"></div>
+          <button type="button" id="bodyedit">Edit measurements</button>
+        </div>
         <div id="figure"></div>
         <div class="legend" id="bodykey"></div>
+        <div class="panel" id="editpanel" hidden>
+          <select id="editsite" aria-label="Body part"></select>
+          <input type="range" id="editrange" step="0.5">
+          <label><input type="number" id="editnumber" step="0.5" inputmode="decimal" aria-label="Value in cm"> cm</label>
+          <button type="button" id="editreset">Reset all</button>
+        </div>
         <p class="detail" id="bodydetail" aria-live="polite"></p>
         <p class="sub" id="bodynote"></p>
       </div>
@@ -98,7 +108,7 @@
 
   <section class="card">
     <h2>Compare two years</h2>
-    <p class="sub">Month mean, kg. Choose a ready-made comparison, or change any field.</p>
+    <p class="sub"><span id="cmpmeasure"></span>, kg. Choose a ready-made comparison, or change any field.</p>
     <div class="legend" id="comparepicks" role="group" aria-label="Ready-made comparisons"></div>
     <div class="controls">
       <label>Compare <select id="cmpa"></select></label>
@@ -134,13 +144,13 @@
         <h3>4. Bulk and cut periods</h3>
         <p>A turning point is a month whose mean is higher, or lower, than the three months on each side. Consecutive months between turning points form a period, and neighbouring periods that move in the same direction are joined. The change of a period is the difference between its last month and the last month of the period before. The most recent period is provisional, because later months can move its end.</p>
         <h3>5. Comparison of years</h3>
-        <p>Both sides use the same calendar months. Averages and the difference use only months that have data on both sides. The figures at the top of the page compare the last 52 weeks with the 52 weeks before.</p>
+        <p>Both sides use the same calendar months. Comparisons of 12 months use the month mean. Shorter ones use the weekly minimum, matched by week from the start of the period, because three or six points would be too few. Averages and the difference use only months that have data on both sides. The figures at the top of the page compare the last 52 weeks with the 52 weeks before.</p>
         <h3>6. Body fat and muscle mass</h3>
         <p>The scale does not measure fat or muscle. It estimates them from electrical resistance and personal data. In a study of 15 devices against a laboratory method, the Renpho scale had a total error of 7.2 percentage points for the level of body fat, and 2.5 points for its change over 12 to 16 weeks (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC10404482">study</a>).</p>
         <h3>7. Tape measurements</h3>
-        <p>Sessions on the same day count as one, and the last value of each site is kept. Shoulder values below 80 cm are treated as the width across the shoulders and larger ones as the circumference, so the two are not compared. In a review of nine studies, the smallest waist change that one person can detect ranged from 0.7 to 9.2 cm (<a href="https://core-cms.cambridgecore.org/core/services/aop-cambridge-core/content/view/A92F39494EFCF5CE236AE42B9B229302/S1368980012002741a.pdf/measurement-error-of-waist-circumference-gaps-in-knowledge.pdf">review</a>). Differences of a few centimetres between two sessions are uncertain.</p>
+        <p>Sessions on the same day count as one, and the last value of each site is kept. Shoulders were measured in three ways: straight across (47 to 49 cm, until 2022), across with the tape rounded behind (57 and 58 cm, 2023), and all the way around (from December 2026). Older values are converted into the last way and marked as estimates. The second way is multiplied by 2.16, because on the same day it gives about 59 cm and the last way 127.3 cm. The first way is multiplied by 2.52. It was never taken together with another, so this factor assumes that shoulders and chest changed in proportion between December 2022 and March 2023. The error of the estimates is unknown and probably several centimetres. In a review of nine studies, the smallest waist change that one person can detect ranged from 0.7 to 9.2 cm (<a href="https://core-cms.cambridgecore.org/core/services/aop-cambridge-core/content/view/A92F39494EFCF5CE236AE42B9B229302/S1368980012002741a.pdf/measurement-error-of-waist-circumference-gaps-in-knowledge.pdf">review</a>). Differences of a few centimetres between two sessions are uncertain.</p>
         <h3>8. Whole body figure</h3>
-        <p>The figure is a general 3D body model from the open project MakeHuman (CC0 licence), not a scan. Its height is set to 1.78 m. For each session the model is reshaped until a tape around each site has the measured length. Everything else, such as face, posture, shoulders and the exact place of fat or muscle, belongs to the model and is not measured. The starting model is the one whose proportions were closest to the tape values. With "Changes doubled", each site's distance from its average over all sessions is multiplied by two, so that differences are visible.</p>
+        <p>The figures come from a general 3D body model of the open project MakeHuman (CC0 licence), not from a scan. Height is set to 1.78 m. For each session the model is reshaped until a tape around each site has the measured length. "Mannequin" and "2D drawing" change each site by itself. "Realistic" first looks for the overall build, in muscle and weight, that comes closest to all the measurements together, and then corrects each site. This gives more natural shapes, but the tape cannot tell muscle from fat, so the build is only a drawing choice. Face, hair, skin, posture and the exact place of fat or muscle belong to the model. With "Changes doubled", each site's distance from its average over all sessions is multiplied by two.</p>
       </div>
     </details>
   </section>

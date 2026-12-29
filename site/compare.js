@@ -1,11 +1,12 @@
 /* Two periods of equal length, lined up on the same calendar months. */
-import { $, el, kg, signed, month, fmt, monthIndex, monthStart, lineChart, toggle, facts } from "./lib.js";
+import { $, el, ms, kg, signed, month, fmt, monthIndex, monthStart, lineChart, toggle, facts } from "./lib.js";
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => fmt(Date.UTC(2020, i, 1), { month: "long" }));
 
 export function makeCompare(data) {
   const means = new Map(data.series.month_mean.map(([d, v]) => [monthIndex(d), v]));
   const last = monthIndex(data.last.date), year = Math.floor(last / 12);
+  const weeks = data.series.week_min.map(([d, v]) => [ms(d), v]);
   const run = last - 11;                                  // first of the last 12 months
   const PRESETS = [
     ["Last 12 months vs before", { a: Math.floor(run / 12), b: Math.floor(run / 12) - 1, start: run % 12, length: 12 }],
@@ -33,18 +34,33 @@ export function makeCompare(data) {
     $("comparepicks").replaceChildren(...PRESETS.map(([label, p]) => toggle(label, same(p), () => { now = { ...p }; draw(); })));
 
     const lines = ["a", "b"].map((key, k) => ({ name: name(now[key]), color: `var(--s${k + 1})`,
-      points: list(now[key]).map((i, n) => [n, means.get(i)]).filter(p => p[1]) }));
-    const both = lines[0].points.filter(p => lines[1].points.some(q => q[0] === p[0])).map(p => p[0]);
-    const avg = l => l.points.filter(p => both.includes(p[0])).reduce((t, p) => t + p[1], 0) / both.length;
+      months: list(now[key]), start: monthStart(list(now[key])[0]) }));
+    const both = lines[0].months.map((_, n) => n).filter(n => lines.every(l => means.has(l.months[n])));
+    const weekly = now.length < 12, week = 7 * 864e5;
+    for (const l of lines) {
+      if (!weekly) { l.points = l.months.map((i, n) => [n, means.get(i)]).filter(p => p[1]); continue; }
+      const low = new Map();                         // week of the period: lowest morning weight
+      for (const [t, v] of weeks) {
+        const n = Math.floor((t - l.start) / week);
+        if (t >= l.start && t < monthStart(l.months.at(-1) + 1)) low.set(n, Math.min(v, low.get(n) ?? v));
+      }
+      l.points = [...low].sort((p, q) => p[0] - q[0]);
+    }
+    const month0 = (l, n) => monthIndex(new Date(l.start + n * week).toISOString()) - l.months[0];
+    const avg = l => { const v = l.points.filter(p => both.includes(weekly ? month0(l, p[0]) : p[0])).map(p => p[1]); return v.reduce((t, x) => t + x, 0) / v.length; };
     const [a, b] = lines.map(avg);
+    $("cmpmeasure").textContent = weekly ? "Weekly minimum" : "Month mean";
     $("cmpfacts").replaceChildren(...(both.length ? facts([
       [`Average, ${lines[0].name}`, `${kg(a)} kg`], [`Average, ${lines[1].name}`, `${kg(b)} kg`],
       ["Difference", `${signed(a - b)} kg (${signed((a - b) / b * 100, 1)}%)`], ["Months with data in both", `${both.length} of ${now.length}`]])
       : [el("p", { class: "sub" }, "These periods have no month with data in both.")]));
     $("cmpkey").replaceChildren(...lines.map(l => el("span", { class: "item" }, el("span", { class: "key", style: `--c:${l.color}` }), l.name)));
     const label = n => fmt(monthStart(now.start + n + 24000), { month: "short" });
-    lineChart($("years"), lines, { height: 260, value: kg, when: label, dots: now.length < 12, exact: true, domain: [0, now.length - 1], label: "Month mean in two periods",
-      axis: f => { for (let n = 0; n < now.length; n += f.W < 520 && now.length > 6 ? 2 : 1) f.svg.append(f.tick(n, label(n))); } });
+    const unit = n => weekly ? (monthStart(now.start + n + 24000) - monthStart(now.start + 24000)) / week : n;   // where month n starts
+    lineChart($("years"), lines, { height: 260, value: kg, dots: weekly, exact: true, label: "Weight in two periods",
+      when: n => weekly ? `Week from ${fmt(monthStart(now.start + 24000) + n * week, { day: "numeric", month: "short" })}` : label(n),
+      domain: [0, weekly ? Math.floor(unit(now.length)) : now.length - 1],
+      axis: f => { for (let n = 0; n < now.length; n += f.W < 520 && now.length > 6 ? 2 : 1) f.svg.append(f.tick(unit(n), label(n))); } });
   }
   return { draw };
 }

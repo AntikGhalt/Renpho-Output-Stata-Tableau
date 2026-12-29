@@ -8,7 +8,8 @@ const SITES = {
   hips: [-1, 89], thigh_right: [-1, 108], thigh_left: [1, 108], calf_right: [-1, 140], calf_left: [1, 140],
 };
 const BEHIND = { arm_left: 47, arm_right: 45 };
-const SHAPED = Object.keys(SITES).filter(k => k !== "shoulders");
+const SHAPED = Object.keys(SITES);
+const MODELS = [["Mannequin", 0], ["Realistic", 1], ["2D drawing", 2]];
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
 export function makeBody(data, openPart) {
@@ -19,10 +20,11 @@ export function makeBody(data, openPart) {
   // A site not measured on a day takes its closest measurement for the drawing.
   const near = (k, d) => maps[k].get(d) ?? [...data.girths[k]].sort((a, b) => Math.abs(ms(a[0]) - ms(d)) - Math.abs(ms(b[0]) - ms(d)))[0][1];
   let date = days.at(-1), base = days.at(-2) || "", site = "waist", run = 0;
-  let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false;
+  let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, model = 0;
+  let edits = null, before = base;                  // values being tried out, and the comparison to go back to
 
   const sizes = d => Object.fromEntries(SHAPED.map(k => {
-    const m = mean(k), c = m + (near(k, d) - m) * Number($("bodyscale").value);
+    const m = mean(k), c = m + ((d === "now" ? edits?.[k] ?? near(k, date) : near(k, d)) - m) * Number($("bodyscale").value);
     return [k, c];
   }));
 
@@ -30,6 +32,27 @@ export function makeBody(data, openPart) {
   $("bodybase").value = base;
   $("bodybase").onchange = () => { base = $("bodybase").value; draw(); };
   $("bodyscale").onchange = () => draw();
+
+  const compared = () => base && (base !== date || edits && Object.keys(edits).length);
+  const guess = (name, d) => name === "shoulders" && maps.shoulders_old?.has(d);      // turned from the old method
+  const value = name => edits?.[name] ?? maps[name].get(date);
+  const cm = (name, v, sure) => `${!sure && guess(name, date) ? "≈" : ""}${v.toFixed(guess(name, date) && !sure ? 0 : 1)}`;
+
+  $("bodyedit").onclick = () => {
+    if (edits) { edits = null; base = before; } else { edits = {}; before = base; base = date; }
+    $("bodybase").value = base;
+    draw();
+  };
+  const change = v => {
+    const first = near(site, date);
+    if (!(v >= first * .6 && v <= first * 1.6)) return;
+    edits[site] = v; draw(true);
+  };
+  $("editrange").oninput = () => { $("editnumber").value = $("editrange").value; change(Number($("editrange").value)); };
+  $("editnumber").oninput = () => { $("editrange").value = $("editnumber").value; change(Number($("editnumber").value)); };
+  $("editreset").onclick = () => { edits = {}; draw(); };
+  $("editsite").replaceChildren(...SHAPED.map(k => el("option", { value: k }, siteName(k))));
+  $("editsite").onchange = () => pick($("editsite").value);
 
   const canvas = el("canvas", { "aria-hidden": true }), labels = el("div", { class: "labels" });
   $("figure").replaceChildren(canvas, labels);
@@ -41,13 +64,13 @@ export function makeBody(data, openPart) {
       .catch(error => { console.error(error); $("bodynote").textContent = "The body could not be drawn in this browser. The numbers are correct."; });
   }
 
-  function draw() {
+  function draw(quick) {
     controls();
     if (!gpu) { paint(); start(); return; }
-    if (base && base !== date) gpu.other(body.fit(sizes(base)));
-    const goal = body.fit(sizes(date)), from = drawn, id = ++run, t0 = performance.now();
+    if (compared()) gpu.other(body.fit(sizes(base), model === 1));
+    const goal = body.fit(sizes("now"), model === 1), from = drawn, id = ++run, t0 = performance.now();
     const put = p => { drawn = p; gpu.shape(p); paint(); };
-    if (!from || matchMedia("(prefers-reduced-motion: reduce)").matches) { put(goal); return; }
+    if (quick || !from || matchMedia("(prefers-reduced-motion: reduce)").matches) { put(goal); return; }
     (function step(now) {                           // morph from the shape on screen
       if (id !== run) return;
       const t = Math.min(1, Math.max(0, (now - t0) / 500)), k = 1 - (1 - t) ** 3;
@@ -67,35 +90,54 @@ export function makeBody(data, openPart) {
     })(t0);
   }
   const at = to => Math.abs(Math.atan2(Math.sin(to - turn), Math.cos(to - turn))) < .02;
-  const views = () => $("bodyturn").replaceChildren(...VIEWS.map(([name, to]) => toggle(name, at(to), () => { face(to); views(); })));
+  const views = () => $("bodyturn").replaceChildren(...VIEWS.filter(([name]) => model !== 2 || name !== "Side").map(([name, to]) => toggle(model === 2 ? `${name} and side` : name, at(to), () => { if (model === 2) { spin++; turn = to; paint(); } else face(to); views(); })));
 
+  // The drawing shows the front or the back, and next to it the side that its right-hand labels belong to.
+  const flat = (W, k) => {
+    const back = Math.cos(turn) < -.02;
+    return [{ turn: back ? Math.PI : 0, x: W / 2 - 18 * k }, { turn: back ? Math.PI / 2 : -Math.PI / 2, x: W / 2 + 42 * k, bare: true }];
+  };
   function box() {
-    const W = Math.min(660, Math.max(280, $("figure").clientWidth)), k = Math.min(3.4, (W - 150) / 82);
-    return { W, k, H: Math.round(HEIGHT * k + 16) };
+    const W = Math.min(660, Math.max(280, $("figure").parentElement.clientWidth)), two = model === 2, k = Math.min(3.4, (W - 150) / (two ? 118 : 82));
+    return { W, k, H: Math.round(HEIGHT * k + 16), views: two ? flat(W, k) : [{ turn, x: W / 2 }] };
   }
-  const project = ([x, y, z], { W, H, k }) => [W / 2 + (x * Math.cos(turn) + z * Math.sin(turn)) * k, H / 2 - (y - HEIGHT / 2) * k];
+  const project = ([x, y, z], { H, k }, view) => [view.x + (x * Math.cos(view.turn) + z * Math.sin(view.turn)) * k, H / 2 - (y - HEIGHT / 2) * k];
+
+  /* Label heights in px: near their site, but never on top of each other. */
+  function places(list, back, { H, k }) {
+    const at = {};
+    for (const side of [-1, 1]) {
+      const mine = list.filter(n => sideOf(n, back) === side).map(n => [n, 8 + (back ? BEHIND[n] ?? SITES[n][1] : SITES[n][1]) * k]).sort((a, b) => a[1] - b[1]);
+      for (let i = 1; i < mine.length; i++) mine[i][1] = Math.max(mine[i][1], mine[i - 1][1] + 30);
+      let low = H - 14;
+      for (let i = mine.length - 1; i >= 0; i--) { mine[i][1] = Math.min(mine[i][1], low); low = mine[i][1] - 30; }
+      for (const [n, y] of mine) at[n] = y;
+    }
+    return at;
+  }
+  // Seen from behind, the person's left is on the left.
+  const sideOf = (n, back) => SITES[n][0] * (back && /_/.test(n) ? -1 : 1);
 
   function paint() {
-    const size = box(), { W, H, k } = size, both = base && base !== date;
-    const list = Object.keys(SITES).filter(n => n !== "shoulders" || maps.shoulders?.has(date) || maps.shoulder_width?.has(date));
+    const size = box(), { W, H, views } = size, both = compared(), back = Math.cos(turn) < -.02;
+    const list = SHAPED, place = places(list, back, size);
     const loops = drawn ? Object.fromEntries(list.map(n => [n, body.ring(drawn, n)])) : {};
     $("figure").style.width = W + "px"; $("figure").style.height = H + "px";
-    if (drawn) gpu.draw(W, H, k, turn, list.map(n => ({ loop: loops[n], on: n === site })), both);
+    if (drawn) gpu.draw(size, views, list.map(n => ({ loop: loops[n], on: n === site, site: n })), both, model);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
     for (const name of list) {
-      // Seen from behind, the person's left is on the left.
-      const side = SITES[name][0] * (/_/.test(name) && Math.cos(turn) < -.02 ? -1 : 1), ly = Math.cos(turn) < -.02 ? BEHIND[name] ?? SITES[name][1] : SITES[name][1], on = name === site, key = name === "shoulders" && !maps.shoulders?.has(date) ? "shoulder_width" : name;
-      const v = maps[key]?.get(date), before = both ? maps[key]?.get(base) : null, y = 8 + ly * k, x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end";
-      const delta = v != null && before != null ? ` ${signed(v - before, 1)}` : "";
-      const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${title(name)} ${v == null ? "not measured" : v.toFixed(1) + " cm" + delta}` },
+      const side = sideOf(name, back), on = name === site, v = value(name), old = both ? maps[name].get(base) : null;
+      const y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
+      const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
+      const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
         s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29, rx: 5, fill: on ? "var(--ink)" : "transparent", "fill-opacity": .08 }));
       if (loops[name]) {
-        const seen = loops[name].map(q => project(q, size)), end = seen.reduce((a, b) => (b[0] - a[0]) * side > 0 ? b : a);
+        const seen = loops[name].map(q => project(q, size, views[side > 0 && views[1] && !name.startsWith("arm") ? 1 : 0])), end = seen.reduce((a, b) => (b[0] - a[0]) * side > 0 ? b : a);
         g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y}L${end[0] + side * 2},${end[1]}`, stroke: on ? "var(--s1)" : "var(--axis)", "stroke-width": on ? 1.5 : 1, fill: "none" }));
       }
-      g.append(s("text", { x, y: y - 1, "text-anchor": anchor }, title(name)),
-        s("text", { x, y: y + 12, "text-anchor": anchor, class: "strong" }, v == null ? "–" : v.toFixed(1), s("tspan", { class: "delta" }, delta)));
+      g.append(s("text", { x, y: y - 1, "text-anchor": anchor }, siteName(name)),
+        s("text", { x, y: y + 12, "text-anchor": anchor, class: "strong" }, text, s("tspan", { class: "delta" }, delta)));
       g.addEventListener("click", () => pick(name));
       g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(name); } });
       svg.append(g);
@@ -108,37 +150,49 @@ export function makeBody(data, openPart) {
   // Drag to turn; a tap on a tape line selects it.
   $("figure").addEventListener("pointerdown", e => {
     if (e.button || !drawn || e.target.closest(".site")) return;
+    const still = model === 2;
     const x0 = e.clientX, y0 = e.clientY, from = turn;
     let moved = false;
     spin++;
-    const go = v => { if (Math.abs(v.clientX - x0) > 4) moved = true; if (moved) { turn = from + (v.clientX - x0) / 110; paint(); } };
+    const go = v => { if (Math.abs(v.clientX - x0) > 4) moved = true; if (moved && !still) { turn = from + (v.clientX - x0) / 110; paint(); } };
     const end = v => {
       removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
       views();
       if (moved || v.type !== "pointerup" || Math.abs(v.clientY - y0) > 6) return;
       const r = $("figure").getBoundingClientRect(), size = box(), hits = [...labels.querySelectorAll(".site")].map(g => g.dataset.site)
-        .map(n => [n, Math.min(...body.ring(drawn, n).map(q => { const [x, y] = project(q, size); return Math.hypot(x - v.clientX + r.left, y - v.clientY + r.top); }))]).sort((a, b) => a[1] - b[1]);
+        .map(n => [n, Math.min(...size.views.flatMap(w => w.bare && n.startsWith("arm") ? [] : body.ring(drawn, n).map(q => { const [x, y] = project(q, size, w); return Math.hypot(x - v.clientX + r.left, y - v.clientY + r.top); })))]).sort((a, b) => a[1] - b[1]);
       if (hits[0][1] < 24) pick(hits[0][0]);
     };
     addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   });
   views();
 
-  const title = name => name === "shoulders" && !maps.shoulders?.has(date) ? "Shoulder width" : siteName(name);
-
   function controls() {
-    $("bodydates").replaceChildren(...days.map(d => toggle(day(ms(d)), d === date, () => { date = d; draw(); })));
-    const both = base && base !== date;
+    $("bodymodel").replaceChildren(...MODELS.map(([name, id]) => toggle(name, model === id, () => { model = id; if (id === 2) { spin++; turn = Math.cos(turn) < -.02 ? Math.PI : 0; } views(); draw(true); })));
+    $("bodydates").replaceChildren(...days.map(d => toggle(day(ms(d)), d === date, () => { date = d; if (edits) { edits = {}; base = d; $("bodybase").value = d; } draw(); })));
+    const dates = $("bodydates"), chosen = dates.querySelector("[aria-pressed=true]");
+    dates.scrollLeft = chosen.offsetLeft - dates.offsetLeft - dates.clientWidth / 2 + chosen.offsetWidth / 2;
+    $("bodyedit").textContent = edits ? "Stop editing" : "Edit measurements";
+    $("bodyedit").setAttribute("aria-pressed", !!edits);
+    $("editpanel").hidden = !edits; $("bodydetail").hidden = !!edits;
+    const both = compared(), v = value(site), old = both ? maps[site].get(base) : null;
+    if (edits) {
+      const first = near(site, date), now = v ?? first;
+      $("editsite").value = site;
+      $("editrange").min = Math.round(first * .75); $("editrange").max = Math.round(first * 1.3);
+      $("editrange").value = now; if (document.activeElement !== $("editnumber")) $("editnumber").value = now.toFixed(1);
+      $("editrange").setAttribute("aria-label", `${siteName(site)} in cm`);
+    }
     const key = (style, text) => el("span", { class: "item" }, el("span", { class: "key", style: "width:12px;height:12px;" + style }), text);
-    $("bodykey").replaceChildren(...(both ? [key("background:var(--skin);border:1px solid var(--axis)", `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
-    const name = site === "shoulders" && !maps.shoulders?.has(date) ? "shoulder_width" : site, v = maps[name]?.get(date), old = both ? maps[name]?.get(base) : null;
+    $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--tone", "--flat"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
     const see = el("button", { type: "button" }, "See over time");
-    see.onclick = () => openPart(name);
-    $("bodydetail").replaceChildren(el("b", {}, `${siteName(name)}: `), v == null ? `not measured on ${day(ms(date))}. ` : `${v.toFixed(1)} cm on ${day(ms(date))}`,
+    see.onclick = () => openPart(site);
+    $("bodydetail").replaceChildren(el("b", {}, `${siteName(site)}: `), v == null ? `not measured on ${day(ms(date))}` : `${cm(site, v)} cm on ${day(ms(date))}`,
       v != null && old != null ? `, ${signed(v - old, 1)} cm (${signed((v - old) / old * 100, 1)}%) compared with ${day(ms(base))}. ` : ". ", see);
     const extra = Object.keys(maps).filter(k => k.startsWith("custom") && maps[k].has(date)).map(k => `${siteName(k)}: ${maps[k].get(date).toFixed(1)} cm, not drawn because its place on the body is not recorded.`);
-    $("bodynote").textContent = ["Drag the body to turn it.",
-      $("bodyscale").value === "2" ? "Shape changes are doubled so you can see them; the numbers are real." : "", ...extra].filter(Boolean).join(" ");
+    $("bodynote").textContent = edits ? "Only a trial on this screen. The saved measurements do not change." : [model === 2 ? "" : "Drag the body to turn it.",
+      $("bodyscale").value === "2" ? "Shape changes are doubled so you can see them; the numbers are real." : "",
+      guess("shoulders", date) ? `Shoulders were ${maps.shoulders_old.get(date).toFixed(1)} cm with the old method; ≈ marks the estimate in the new one.` : "", ...extra].filter(Boolean).join(" ");
   }
   return { draw };
 }

@@ -15,7 +15,7 @@ const MEASURES = [
   ["season_mean", "Season mean", 8, "Average of the month means in each calendar quarter."],
 ];
 const PARTS = [
-  ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Shoulder width", ["shoulder_width"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
+  ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
   ["Abdomen", ["abdomen"]], ["Hips", ["hips"]], ["Arms", ["arm", "arm_left", "arm_right"]],
   ["Thighs", ["thigh", "thigh_left", "thigh_right"]], ["Calves", ["calf", "calf_left", "calf_right"]],
   ...["custom", "custom_1", "custom_2", "custom_3", "custom_4", "custom_5"].map(c => [siteName(c), [c]]),
@@ -29,6 +29,7 @@ function weightNear(d) {
   return near && near[0] <= 7 * 864e5 ? near[1] : null;
 }
 
+const old = d => data.girths.shoulders_old?.some(p => p[0] === d);      // shoulders converted from an old method
 function diffChart() {
   const a = $("from").value, b = $("to").value, host = $("diff");
   const rows = PARTS.flatMap(p => p[1]).filter(site => data.girths[site]).map(site => {
@@ -40,6 +41,7 @@ function diffChart() {
   const wa = weightNear(a), wb = weightNear(b);
   $("diffnote").textContent = "Change in cm."
     + (wa && wb ? ` Weight changed by ${signed(wb - wa)} kg between the same dates.` : "")
+    + (both.some(r => r.site === "shoulders") && [a, b].some(old) ? " Shoulders are partly estimated, because the way of measuring changed." : "")
     + (both.length && skipped.length ? ` Not measured on both dates: ${skipped.join(", ")}.` : "");
   if (!both.length) { host.replaceChildren(el("p", { class: "sub" }, "No body part was measured on both dates.")); return; }
   const W = Math.max(280, host.clientWidth), L = 96, R = 52, H = 30, height = both.length * H + 8;
@@ -74,7 +76,7 @@ function tapeSetup() {
   $("from").value = days.at(-2) || days[0];
   $("to").value = days.at(-1);
   body = makeBody(data, site => { part = PARTS.find(p => p[1].includes(site))[0]; view = "part"; tapeDraw(); });
-  const sites = PARTS.flatMap(p => p[1]).filter(k => data.girths[k]), maps = sites.map(k => new Map(data.girths[k]));
+  const sites = [...PARTS.flatMap(p => p[1]), "shoulders_old"].filter(k => data.girths[k]), maps = sites.map(k => new Map(data.girths[k]));
   $("girths").replaceChildren(
     el("thead", {}, el("tr", {}, ...["Date", ...sites.map(siteName)].map(t => el("th", { scope: "col" }, t)))),
     el("tbody", {}, ...[...days].reverse().map(d => el("tr", {}, ...[day(ms(d)), ...maps.map(m => m.has(d) ? m.get(d).toFixed(1) : "–")].map(t => el("td", {}, t))))));
@@ -87,7 +89,7 @@ function tapeDraw() {
   const whole = view === "body";
   $("partview").hidden = whole; $("bodyview").hidden = !whole;
   $("parttitle").textContent = whole ? "Whole body" : "One body part over time";
-  $("partsub").textContent = whole ? "Choose a date to change the shape, and a body part to see its numbers. Values in cm." : "All tape sessions. Values in cm.";
+  $("partsub").textContent = whole ? "Choose a date to change the shape, and a body part to see its numbers. Values in cm." : "All tape sessions. Values in cm." + (part === "Shoulders" && data.girths.shoulders_old ? " Before December 2026 they are estimates, converted from the old way of measuring." : "");
   if (whole) { body.draw(); return; }
   const parts = PARTS.filter(p => p[1].some(k => data.girths[k]));
   if (!parts.some(p => p[0] === part)) part = parts[0][0];
