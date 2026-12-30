@@ -260,7 +260,8 @@ export function makeBody(data, weightNear) {
   // The drawing shows the front or the back, and next to it the side that its right-hand labels belong to.
   const flat = (W, k) => {
     const back = Math.cos(turn) < -.02;
-    return [{ turn: back ? Math.PI : 0, x: W / 2 - 18 * k }, { turn: back ? Math.PI / 2 : -Math.PI / 2, x: W / 2 + 42 * k, bare: true }];
+    const room = W < 420 ? 6 : 0;                   // on a phone, more space for the lines on the right
+    return [{ turn: back ? Math.PI : 0, x: W / 2 - 18 * k - room }, { turn: back ? Math.PI / 2 : -Math.PI / 2, x: W / 2 + 42 * k - room - 2 * (room > 0), bare: true }];
   };
   function box() {
     const two = model === 2, side = space && beside(), fits = (space - 16) / HEIGHT, most = !space ? 3.4 : side ? Math.min(8, fits) : Math.max(3.4, Math.min(6, fits));
@@ -276,7 +277,17 @@ export function makeBody(data, weightNear) {
     for (const side of [-1, 1]) {
       const mine = list.filter(n => sideOf(n, back) === side).map(n => [n, 8 + (back ? BEHIND[n] ?? spot(n)[1] : spot(n)[1]) * k]).sort((a, b) => a[1] - b[1]);
       const gap = i => isFold(mine[i][0]) ? 42 : 30;   // a thickness label has one line more
-      for (let i = 1; i < mine.length; i++) mine[i][1] = Math.max(mine[i][1], mine[i - 1][1] + gap(i - 1));
+      // Labels that would touch share the shift up and down, so that all stay as close to their site as they can.
+      const groups = []; let sum = 0;
+      mine.forEach((m, i) => {
+        let g = { total: m[1] - sum, n: 1 };
+        while (groups.length && groups.at(-1).total / groups.at(-1).n > g.total / g.n) { const p = groups.pop(); g = { total: p.total + g.total, n: p.n + g.n }; }
+        groups.push(g); m.push(sum); sum += gap(i);
+      });
+      let next = 0;
+      for (const g of groups) for (let j = 0; j < g.n; j++, next++) mine[next][1] = g.total / g.n + mine[next][2];
+      let high = 14;
+      mine.forEach((m, i) => { m[1] = Math.max(m[1], high); high = m[1] + gap(i); });
       let low = H + 16;
       for (let i = mine.length - 1; i >= 0; i--) { low = mine[i][1] = Math.min(mine[i][1], low - gap(i)); }
       for (const [n, y] of mine) at[n] = y;
@@ -294,6 +305,13 @@ export function makeBody(data, weightNear) {
     return loop.reduce((a, b) => (b[2] - a[2]) * way > 0 ? b : a);
   }
 
+  const pen = document.createElement("canvas").getContext("2d"), widths = new Map();
+  function wide(text, weight) {                     // of a label, in px
+    const key = weight + text;
+    if (!widths.has(key)) { pen.font = `${weight} 12px ${getComputedStyle(document.body).fontFamily}`; widths.set(key, pen.measureText(text).width); }
+    return widths.get(key);
+  }
+
   function paint() {
     const size = box(), { W, H, views } = size, both = compared(), back = Math.cos(turn) < -.02;
     const list = model === 1 && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
@@ -308,19 +326,21 @@ export function makeBody(data, weightNear) {
       const thick = isFold(name), low = thick ? 12 : 0, y = place[name], x = side < 0 ? 4 : W - 4, anchor = side < 0 ? "start" : "end", text = v == null ? "–" : cm(name, v, edits?.[name]);
       const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
       const glow = on ? 1 : hot.has(name) ? heat : 0, line = { stroke: `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--axis))`, "stroke-width": 1 + .5 * glow };   // blue also for the linked sites, while they change
+      const words = thick ? siteName(name).split(" ") : [siteName(name)];
+      const beside = 9 + Math.max(wide(text + delta, 600), ...words.map(t => wide(t, 400))), arrows = beside + 12, reach = !edits ? beside : edits[name] == null ? arrows + 6 : 78, start = side < 0 ? reach : W - reach;   // the line starts next to the label, or next to its arrows
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
         s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, fill: "transparent" }));
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
       if (thick && drawn && !(back && name !== "arm_fold")) {   // belly and thigh folds are on the front
         const [px, py] = project(pinch(name, loops, side, back), size, views[0]);
-        g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y + 6}L${px},${py}`, ...line, fill: "none" }),
+        g.append(s("path", { d: `M${start},${y + 6}L${px},${py}`, ...line, fill: "none" }),
           s("circle", { cx: px, cy: py, r: 3.5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 1.5 }));
       }
       if (loops[name]) {
         const seen = loops[name].map(q => project(q, size, views[side > 0 && views[1] && !name.startsWith("arm") ? 1 : 0])), end = seen.reduce((a, b) => (b[0] - a[0]) * side > 0 ? b : a);
-        g.append(s("path", { d: `M${side < 0 ? 78 : W - 78},${y}L${end[0] + side * 2},${end[1]}`, ...line, fill: "none" }));
+        g.append(s("path", { d: `M${start},${y}L${end[0] + side * 2},${end[1]}`, ...line, fill: "none" }));
       }
-      g.append(...(thick ? siteName(name).split(" ") : [siteName(name)]).map((t, i) => s("text", { x, y: y - 1 + 12 * i, "text-anchor": anchor }, t)),
+      g.append(...words.map((t, i) => s("text", { x, y: y - 1 + 12 * i, "text-anchor": anchor }, t)),
         s("text", { x, y: y + 12 + low, "text-anchor": anchor, class: "strong" }, text, s("tspan", { class: "delta" }, delta)));
       g.addEventListener("click", () => pick(name));
       g.addEventListener("keydown", e => {
@@ -329,7 +349,7 @@ export function makeBody(data, weightNear) {
         else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(name); }
       });
       if (edits && edits[name] == null) {             // arrows show that the number can be dragged
-        const inner = side < 0 ? 78 : W - 78;
+        const inner = side < 0 ? arrows : W - arrows + 8;
         g.append(s("path", { d: `M${inner - 7},${y - 9}l-4,4l4,4M${inner - 1},${y - 9}l4,4l-4,4`, fill: "none", stroke: "var(--ink2)", "stroke-width": 1.5, "stroke-linecap": "round" }));
       }
       svg.append(g);
