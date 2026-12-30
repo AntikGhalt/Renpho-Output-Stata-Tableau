@@ -195,3 +195,6 @@ html:not(.keys) :focus { outline:none; } html:not(.keys) .bar:focus .frame { str
   #tapecard.full:has(#bodyview:not([hidden])) { grid-template-columns:310px 1fr; column-gap:12px; padding-block:4px; }
   #tapecard.full #bodyview > #figure { position:sticky; top:0; align-self:start; min-height:0; }
 }
+/* Bulk and cut, AI reading: time without a period, and the reason for the selected one. */
+.unread { fill:none; stroke:var(--axis); stroke-dasharray:4 4; }
+.why { margin:10px 0 0; font-size:.9rem; max-width:72ch; } #readnote { margin-top:10px; }

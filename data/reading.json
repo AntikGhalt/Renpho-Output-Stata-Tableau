@@ -1,0 +1,23 @@
+{
+  "read_on": "2026-12-30",
+  "through": "2026-12-28",
+  "periods": [
+    {"start": "2018-10-10", "end": "2019-01-30", "type": "bulk", "certainty": "low", "note": "Only nine weekly values, from Google Fit and without the time of day, so the size is uncertain."},
+    {"start": "2019-01-30", "end": "2019-06-06", "type": "stable", "certainty": "medium", "note": "A slow fall inside a range of 2.4 kg, too small to call a cut."},
+    {"start": "2019-06-06", "end": "2019-07-21", "type": "cut", "certainty": "high", "note": "Fast and steady, almost 3 kg in about six weeks."},
+    {"start": "2019-07-21", "end": "2019-09-12", "type": "bulk", "certainty": "high", "note": "The weight lost in June and July comes back in about seven weeks."},
+    {"start": "2019-09-12", "end": "2021-02-18", "type": "stable", "certainty": "high", "note": "Seventeen months around 74.5 kg. The lows of April and July 2020 last only a few weeks, so they are not cuts."},
+    {"start": "2021-02-18", "end": "2021-04-26", "type": "bulk", "certainty": "medium", "note": "A short rise. It is already visible on Google Fit before 17 March, so the new scale does not explain it."},
+    {"start": "2021-04-26", "end": "2021-06-11", "type": "cut", "certainty": "high", "note": "It takes back the whole rise of the spring."},
+    {"start": "2021-06-11", "end": "2021-08-25", "type": "stable", "certainty": "high", "note": "The calmest stretch: all weekly weights within 1 kg."},
+    {"start": "2021-08-25", "end": "2022-07-28", "type": "bulk", "certainty": "medium", "note": "Very slow, under 0.1% of body weight a week. It comes in two steps, with a flat winter from October to February."},
+    {"start": "2022-07-28", "end": "2022-09-09", "type": "cut", "certainty": "high", "note": "Short and fast, about 3 kg in six weeks."},
+    {"start": "2022-09-09", "end": "2023-03-07", "type": "bulk", "certainty": "high", "note": "The largest rise. The tape agrees: from November to March the waist grows 7.9 cm and the arms 2.5 to 3 cm."},
+    {"start": "2023-03-07", "end": "2023-10-08", "type": "cut", "certainty": "high", "note": "Steady until the summer, then slower. The tape agrees: from March to October the waist loses 9 cm, the thighs 5 to 5.5 cm and the arms 2 to 3 cm."},
+    {"start": "2023-10-08", "end": "2024-05-21", "type": "bulk", "certainty": "high", "note": "Steady, at about 0.2% of body weight a week."},
+    {"start": "2024-05-21", "end": "2024-08-12", "type": "stable", "certainty": "medium", "note": "A pause of almost three months between two rises. The low week of July 2024 is a single one."},
+    {"start": "2024-08-12", "end": "2025-01-22", "type": "bulk", "certainty": "high", "note": "The rise continues at about the same speed as before the pause."},
+    {"start": "2025-01-22", "end": "2026-10-04", "type": "stable", "certainty": "high", "note": "Twenty months around 83.5 kg. Weight moves up and down by up to 2 kg but always comes back, so these are swings, not bulks or cuts."},
+    {"start": "2026-10-04", "end": "2026-12-28", "type": "bulk", "certainty": "medium", "note": "Weight leaves the range of the twenty months before. The rise starts before Christmas, but the last values are from the holidays, so its size may be too high."}
+  ]
+}

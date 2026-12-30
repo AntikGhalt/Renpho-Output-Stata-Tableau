@@ -41,6 +41,30 @@ def test_year_windows_match_tableau(then):
     assert round(before["mean"].mean(), 2) == 82.49
 
 
+def test_reading_joins_up_and_follows_its_own_rules():
+    df = m.combine(load.read_renpho(), load.read_fit())
+    out = build.reading(df, load.read_reading())
+    rows = out["periods"]
+    assert all(a["end"] == b["start"] and a["type"] != b["type"] for a, b in zip(rows, rows[1:]))
+    assert rows[-1]["end"] == out["through"]
+    for p in rows:
+        if p["type"] == "stable":
+            assert p["days"] >= 60 and abs(p["change"]) < 2
+        else:
+            assert abs(p["change"]) >= 2 and (p["change"] > 0) == (p["type"] == "bulk")
+
+
+def test_new_weighins_wait_and_do_not_change_the_reading():
+    old, read = load.read_renpho(), load.read_reading()
+    old = old[old["datetime"] < pd.Timestamp(read["through"]) + pd.Timedelta(days=1)]
+    after = pd.Timestamp(read["through"]) + pd.Timedelta(days=1, hours=8)
+    new = fetch.to_frame([record(after, 80.0), record(after + pd.Timedelta(days=7), 80.0)])
+    both, _ = load.merge_new(old, new)
+    a, b = (build.reading(m.combine(r, load.read_fit()), read) for r in (old, both))
+    assert (a["waiting"], b["waiting"]) == (0, 2)
+    assert a["periods"] == b["periods"]
+
+
 def record(when, weight, tz="Europe/Rome"):
     return {"timeStamp": int(pd.Timestamp(when, tz=tz).timestamp()), "weight": weight, "bodyfat": 17.0, "sinew": 0}
 
