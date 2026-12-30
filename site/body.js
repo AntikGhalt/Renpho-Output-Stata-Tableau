@@ -25,7 +25,8 @@ const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes
 /* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
    Waist and hips are wider than his .70 and .85, by choice. Abdomen and high hip are between waist and hips. */
 const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
-const MODELS = [["Stylized", 2], ["Realistic", 1]];   // ["Mannequin", 0] still works, but is hidden for now
+const MODELS = [["Stylized", 2], ["Realistic", 1], ["Realistic2", 3]];   // ["Mannequin", 0] still works, but is hidden for now
+const real = id => id === 1 || id === 3;             // Realistic2 is drawn like Realistic, but stands differently
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
 export function makeBody(data, weightNear) {
@@ -57,7 +58,7 @@ export function makeBody(data, weightNear) {
       const v = edits?.[k] ?? near(k, date);
       return twice && base ? Math.max(near(k, base) + (v - near(k, base)) * 2, v * .3) : v;
     };
-    const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), form = model === 1 && folds ? bodyForm(size) : {};
+    const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), form = real(model) && folds ? bodyForm(size, model === 3) : {};
     if (d === "now") relief = form.relief;
     return body.fit(goal, form);
   }
@@ -314,10 +315,10 @@ export function makeBody(data, weightNear) {
 
   function paint() {
     const size = box(), { W, H, views } = size, both = compared(), back = Math.cos(turn) < -.02;
-    const list = model === 1 && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
+    const list = real(model) && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
     const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n)])) : {};
     $("figure").style.width = W + "px"; $("figure").style.height = H + "px";
-    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, model, relief);
+    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, real(model) ? 1 : model, relief);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
     const undos = [];
@@ -417,7 +418,7 @@ export function makeBody(data, weightNear) {
     $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fat && !muscle && !fold;
     $("undo").disabled = !done.length; $("redo").disabled = !undone.length;
     $("allrange").value = weight; $("musclerange").value = muscle; $("fatrange").value = fat; $("foldrange").value = fold;
-    $("foldrow").hidden = model !== 1 || !folds;     // only the realistic body uses the thicknesses
+    $("foldrow").hidden = !real(model) || !folds;     // only the realistic bodies use the thicknesses
     const thicker = Math.round((reach(fold) - 1) * 100);
     $("foldtext").textContent = thicker ? `${signed(thicker, 0)}%` : "as measured";
     $("editpanel").hidden = !edits;
@@ -431,10 +432,10 @@ export function makeBody(data, weightNear) {
     $("muscletext").textContent = muscle ? `${signed(muscle, 0)}% (arms ${signed(more, 1)}\u00a0cm)` : "as measured";
     const girth = near("waist", date) * ((1 + fat / 100) ** FAT.waist - 1);
     $("fattext").textContent = fat ? `${signed(fat, 0)}% (waist ${signed(girth, 1)}\u00a0cm)` : "as measured";
-    if (model !== 1 && site && isFold(site)) site = "waist";
+    if (!real(model) && site && isFold(site)) site = "waist";
     const both = compared();
     const key = (style, text) => el("span", { class: "item" }, el("span", { class: "key", style: "width:12px;height:12px;" + style }), text);
-    $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--tone", "--flat"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
+    $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--tone", "--flat", "--tone"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
     const kg0 = both && weightNear(base), kg1 = both && weightNear(date);
     $("bodynote").textContent = [!edits && kg0 && kg1 ? `Weight changed by ${signed(kg1 - kg0)} kg between the two dates.` : "",
       both && twice ? "The drawing doubles the changes; the numbers are real." : ""].filter(Boolean).join(" ");

@@ -1,4 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
+import { makeStance } from "./stance.js";
 export const HEIGHT = 178;
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -84,13 +85,22 @@ export async function loadBody() {
     const m = morphs[name + (w < 0 ? "-" : "+")], k = sign * Math.abs(w) * head.unit;
     for (let i = 0; i < m.at.length; i++) for (let c = 0; c < 3; c++) p[m.at[i] * 3 + c] += k * m.by[i * 3 + c];
   };
+  let stand = null;                                 // made when first needed
+  const stance = (p, how) => {
+    if (!stand) {                                   // the arm tape is 52% of the way from the shoulder to the elbow
+      const loop = ring(rest, "arm_left"), at = [0, 1, 2].map(c => loop.reduce((t, q) => t + q[c], 0) / loop.length);
+      stand = makeStance(rest, arm, joint, at.map((v, c) => joint[c] + (v - joint[c]) / .52));
+    }
+    return stand(p, how);
+  };
   const ring = (p, name) => tapeLoop(head.rings[name].map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
   const around = (p, name) => length(ring(p, name));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null } = {}) {
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null } = {}) {
     const names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
+    if (how) stance(p, how);
     const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
       const { fat = 0, muscle = 0 } = mix[n] || {};
       add(p, n, k * (1 - fat - muscle), sign); add(p, n + "_fat", k * fat, sign); add(p, n + "_muscle", k * muscle, sign);
