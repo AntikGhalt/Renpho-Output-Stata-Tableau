@@ -16,17 +16,26 @@ export function el(tag, attrs = {}, ...kids) {
 }
 export const s = (tag, attrs, ...kids) => el("svg:" + tag, attrs, ...kids);
 
-export function showTip(x, y, title, rows) {
+export function showTip(x, y, title, rows, chart) {      // chart: its box, when a finger would hide what is next to it
   const tip = $("tip");
   tip.replaceChildren(el("div", { class: "when" }, title), ...rows.map(([color, value, name]) =>
     el("div", { class: "row" }, el("span", { class: "key", style: `--c:${color}` }), el("b", {}, value), el("span", {}, name))));
   tip.hidden = false;
   const box = tip.getBoundingClientRect();
+  if (chart && chart.top - box.height - 4 >= 0) {   // over the chart
+    tip.style.left = Math.max(4, Math.min(x - box.width / 2, innerWidth - box.width - 4)) + "px";
+    tip.style.top = chart.top - box.height - 4 + "px";
+    return;
+  }
   const left = x + 14 + box.width > innerWidth ? x - 14 - box.width : x + 14;
   tip.style.left = Math.max(4, left) + "px";
   tip.style.top = Math.max(4, Math.min(y - box.height / 2, innerHeight - box.height - 4)) + "px";
 }
-export const hideTip = () => { $("tip").hidden = true; };
+/* After a touch the values stay on the chart. They move with it when the page scrolls, and go away with a tap elsewhere. */
+let pinned = null;                                 // { svg, follow, clear }
+export const hideTip = () => { $("tip").hidden = true; pinned?.clear(); pinned = null; };
+addEventListener("scroll", () => { if (pinned?.svg.isConnected) pinned.follow(); else hideTip(); }, { passive: true, capture: true });
+addEventListener("click", e => { if (pinned && !pinned.svg.contains(e.target)) hideTip(); });
 
 export function ticks(lo, hi, n) {
   const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw));
@@ -37,11 +46,12 @@ export function ticks(lo, hi, n) {
 }
 
 export function frame(host, height, lo, hi, x0, x1, label) {
-  const W = Math.max(280, host.clientWidth), L = 38, R = 48, T = 14, B = 26;
+  const W = Math.max(280, host.clientWidth), T = 14, B = 26, marks = ticks(lo, hi, height > 260 ? 6 : 4), slim = W < 520;
+  const L = slim ? 9 + 6.7 * Math.max(...marks.map(v => String(v).length)) : 38, R = slim ? 12 : 48;   // on a phone the lines take the whole width
   const svg = s("svg", { viewBox: `0 0 ${W} ${height}`, height, role: "img", "aria-label": label, tabindex: 0 });
   const x = t => L + (x1 > x0 ? (t - x0) / (x1 - x0) : .5) * (W - L - R);
   const y = v => T + (hi - v) / (hi - lo || 1) * (height - T - B);
-  for (const v of ticks(lo, hi, height > 260 ? 6 : 4)) {
+  for (const v of marks) {
     svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)" }),
       s("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, String(v).replace("-", "−")));
   }
@@ -96,6 +106,8 @@ export function lineChart(host, lines, opt) {
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [];
+  // An end value stands after its point, or over it where the chart ends.
+  const endText = (x, cy, gap, text) => f.svg.append(s("text", x + gap + 38 <= f.W ? { x: x + gap, y: cy + 4, class: "strong" } : { x: f.W - 2, y: Math.max(12, cy - 9), "text-anchor": "end", class: "strong" }, text));
   const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
   for (const l of [...faint, ...lines]) {
     const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
@@ -105,7 +117,7 @@ export function lineChart(host, lines, opt) {
     if (l.next?.length) {                           // the forecast is dotted, with its last value
       draw(l.next, "1 5");
       const [t, v] = l.next.at(-1), cy = f.y(v);
-      if (ends.every(e => Math.abs(e - cy) > 13)) { ends.push(cy); f.svg.append(s("text", { x: f.x(t) + 6, y: cy + 4, class: "strong" }, opt.value(v))); }
+      if (ends.every(e => Math.abs(e - cy) > 13)) { ends.push(cy); endText(f.x(t), cy, 6, opt.value(v)); }
     }
     // Bands go under every line. A line has one (95%); a forecast has three on top of each other: 50%, 80% and 95%.
     for (const [points, ink, at] of [[l.points, .16, 2], ...[4, 3, 2].map(k => [l.next || [], .13, k])]) if (points.at(-1)?.length > at) {
@@ -118,7 +130,7 @@ export function lineChart(host, lines, opt) {
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     if (!later && ends.every(e => Math.abs(e - cy) > 13)) {
       ends.push(cy);
-      f.svg.append(s("text", { x: f.x(p[0]) + 8, y: cy + 4, class: "strong" }, opt.value(p[1])));
+      endText(f.x(p[0]), cy, 8, opt.value(p[1]));
     }
   }
   const stops = [...new Set(times)].sort((a, b) => a - b);
@@ -126,7 +138,7 @@ export function lineChart(host, lines, opt) {
   f.svg.append(hair);
   if (opt.mark) handle(f, opt.mark, x0, x1);
   let at = stops.length - 1;
-  const read = (i, cy) => {
+  const read = (i, cy, touch) => {
     at = i;
     const t = stops[i], px = f.x(t), box = f.svg.getBoundingClientRect(), k = box.width / f.W;
     hair.setAttribute("x1", px); hair.setAttribute("x2", px); hair.setAttribute("visibility", "visible");
@@ -134,20 +146,30 @@ export function lineChart(host, lines, opt) {
     const rows = lines.map(l => [l, l.next?.length && t >= l.next[0][0] ? l.next.filter(p => p[0] <= t).at(-1)
       : ahead && t > l.points.at(-1)[0] + 31 * 864e5 ? null : l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
       .map(([l, p]) => [l.color, opt.value(p[1]) + (p[4] ? "" : p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name + (p[4] ? ` · 50% ±${p[4].toFixed(1)}, 80% ±${p[3].toFixed(1)}, 95% ±${p[2].toFixed(1)}` : "")]);
-    showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows);
+    showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows, touch && innerWidth < 640 ? box : null);
   };
-  const off = () => { hair.setAttribute("visibility", "hidden"); hideTip(); };
+  const clear = () => hair.setAttribute("visibility", "hidden"), off = () => { clear(); hideTip(); };
   const move = e => {
     const box = f.svg.getBoundingClientRect(), t = x0 + ((e.clientX - box.left) * f.W / box.width - f.L) / (f.W - f.L - f.R) * (x1 - x0);
     let best = 0;
     stops.forEach((v, i) => { if (Math.abs(v - t) < Math.abs(stops[best] - t)) best = i; });
-    read(best, e.clientY);
+    const touch = e.pointerType === "touch", dy = e.clientY - box.top;
+    if (touch && pinned?.svg !== f.svg) hideTip();
+    read(best, e.clientY, touch);
+    if (touch) pinned = { svg: f.svg, clear, follow: () => read(best, f.svg.getBoundingClientRect().top + dy, true) };
   };
-  f.svg.addEventListener("pointermove", move);
-  f.svg.addEventListener("pointerdown", move);
-  f.svg.addEventListener("pointerleave", off);
+  // A finger that only scrolls the page shows nothing. One that taps, stays, or moves sideways reads the values.
+  let down = null, stay = 0;
+  f.svg.addEventListener("pointermove", e => { if (e.pointerType !== "touch" || !down || Math.abs(e.clientX - down.clientX) > 5) { if (down) down = null; clearTimeout(stay); move(e); } });
+  f.svg.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "touch") { move(e); return; }
+    down = e; clearTimeout(stay); stay = setTimeout(() => { if (down) move(down); down = null; }, 150);
+  });
+  f.svg.addEventListener("pointerup", e => { clearTimeout(stay); if (down) move(e); down = null; });
+  f.svg.addEventListener("pointercancel", () => { clearTimeout(stay); down = null; });
+  f.svg.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") off(); });
   f.svg.addEventListener("focus", () => { if (f.svg.matches(":focus-visible")) read(at); });
-  f.svg.addEventListener("blur", off);
+  f.svg.addEventListener("blur", () => { if (!pinned || pinned.svg === f.svg) off(); });   // not when a tap has moved to another chart
   f.svg.addEventListener("keydown", e => {
     const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (go) { e.preventDefault(); read(Math.max(0, Math.min(stops.length - 1, at + go))); }
@@ -191,7 +213,7 @@ export function toggle(name, pressed, act, attrs = {}, ...kids) {
   b.onclick = () => {
     const box = b.parentElement;
     act();
-    [...box.children].find(c => c.dataset.name === name)?.focus({ focusVisible: false });
+    [...box.children].find(c => c.dataset.name === name)?.focus({ preventScroll: true, focusVisible: false });
   };
   return b;
 }

@@ -31,7 +31,7 @@ export function makeSlider(data, onChange) {
       if (e.button || (mouseOnly && e.pointerType === "touch")) return;   // a finger may be scrolling
       e.preventDefault(); e.stopPropagation(); hideTip();
       const step = start(at(e), e);
-      if (node.focus) node.focus({ focusVisible: false });
+      if (node.focus) node.focus({ preventScroll: true, focusVisible: false });
       const go = v => step(at(v)), end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); };
       addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
     });
@@ -110,7 +110,7 @@ export function makeSlider(data, onChange) {
     $("rangesub").textContent = `${total.toLocaleString("en-GB")} weigh-ins`;
     $("picks").replaceChildren(...PICKS.map(([name, start]) => {
       const b = el("button", { type: "button", "aria-pressed": to === last && from === start() }, name);
-      b.onclick = () => { set(start(), last); requestAnimationFrame(() => [...$("picks").children].find(c => c.textContent === name).focus({ focusVisible: false })); };
+      b.onclick = () => { set(start(), last); requestAnimationFrame(() => [...$("picks").children].find(c => c.textContent === name).focus({ preventScroll: true, focusVisible: false })); };
       return b;
     }));
   }

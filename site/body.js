@@ -2,7 +2,7 @@
 import { $, el, s, ms, day, signed, siteName, toggle } from "./lib.js";
 import { loadBody, makeRenderer, HEIGHT } from "./mesh.js";
 import { FOLDS, bodyForm } from "./form.js";
-import { room, beside, icon } from "./full.js";
+import { room, beside, icon, short } from "./full.js";
 
 // site: [label side, label height in cm from the top]
 const SITES = {
@@ -25,7 +25,7 @@ const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes
 /* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
    Waist and hips are wider than his .70 and .85, by choice. Abdomen and high hip are between waist and hips. */
 const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
-const MODELS = [["Stylized", 2], ["Mannequin", 0], ["Realistic", 1]];
+const MODELS = [["Stylized", 2], ["Realistic", 1]];   // ["Mannequin", 0] still works, but is hidden for now
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
 export function makeBody(data, weightNear) {
@@ -235,7 +235,7 @@ export function makeBody(data, weightNear) {
   };
   function box() {
     const two = model === 2, side = space && beside(), fits = (space - 16) / HEIGHT, most = !space ? 3.4 : side ? Math.min(8, fits) : Math.max(3.4, Math.min(6, fits));
-    const across = side ? $("tapecard").clientWidth - 460 : $("figure").parentElement.clientWidth;
+    const across = side ? $("tapecard").clientWidth - (short() ? 350 : 460) : $("figure").parentElement.clientWidth;
     const W = Math.min(two ? 150 + 150 * most : 660 * most / 3.4, Math.max(280, across)), k = Math.min(most, (W - 150) / (two ? 118 : 82));
     return { W, k, H: Math.round(HEIGHT * k + 16), views: two ? flat(W, k) : [{ turn, x: W / 2 }] };
   }
@@ -280,7 +280,7 @@ export function makeBody(data, weightNear) {
       const delta = v != null && old != null && !(edits && v === old) ? ` ${signed(v - old, 1)}` : "";
       const glow = on ? 1 : hot.has(name) ? heat : 0, line = { stroke: `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--axis))`, "stroke-width": 1 + .5 * glow };   // blue also for the linked sites, while they change
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
-        s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, rx: 5, fill: hot.has(name) && heat ? "var(--s1)" : on ? "var(--ink)" : "transparent", "fill-opacity": hot.has(name) && heat ? Math.max(.24 * heat, on ? .1 : 0) : .1 }));
+        s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, fill: "transparent" }));
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
       if (thick && drawn && !(back && name !== "arm_fold")) {   // belly and thigh folds are on the front
         const [px, py] = project(pinch(name, loops, side, back), size, views[0]);
@@ -308,7 +308,7 @@ export function makeBody(data, weightNear) {
         const undo = s("g", { class: "undo", tabindex: 0, role: "button", "aria-label": `Reset ${siteName(name)}`, transform: `translate(${side < 0 ? 94 : W - 94},${y + 2})` },
           s("circle", { r: 14, fill: "transparent" }), s("circle", { r: 10, fill: "var(--surface)", stroke: "var(--axis)" }),
           s("path", { d: "M-4.2,-1.8A4.6,4.6 0 1 1 -4.4,1.6M-4.6,-5v3.4h3.4", fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, "stroke-linecap": "round", "stroke-linejoin": "round" }));
-        const back = () => { site = name; change(name, null); keep(); labels.querySelector(`[data-site=${name}]`).focus({ focusVisible: false }); };
+        const back = () => { site = name; change(name, null); keep(); labels.querySelector(`[data-site=${name}]`).focus({ preventScroll: true, focusVisible: false }); };
         undo.addEventListener("click", back);
         undo.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); back(); } });
         undos.push(undo);
@@ -316,7 +316,7 @@ export function makeBody(data, weightNear) {
     }
     svg.append(...undos);
     labels.replaceChildren(svg);
-    if (focus) svg.querySelector(`[data-site=${focus}]`)?.focus({ focusVisible: false });
+    if (focus) svg.querySelector(`[data-site=${focus}]`)?.focus({ preventScroll: true, focusVisible: false });
   }
   function pick(name) { site = name; controls(); paint(); }
 

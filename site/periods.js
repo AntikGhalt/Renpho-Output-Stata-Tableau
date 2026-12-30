@@ -22,7 +22,7 @@ export function drawPeriods(all, from, to) {
       s("rect", { class: "frame", x: a - 1, y: f.T, width: w + 2, height: f.height - f.T - f.B, rx: 6, fill: on ? "var(--ink)" : "transparent", "fill-opacity": .07 }),
       s("path", { fill: up ? "var(--s1)" : "var(--s8)", opacity: on ? 1 : .5, d: `M${a},${zero}V${top + dir * r}Q${a},${top} ${a + r},${top}H${a + w - r}Q${a + w},${top} ${a + w},${top + dir * r}V${zero}Z` }));
     if (w > 38 || on) g.append(s("text", { x: Math.max(f.L + 18, Math.min(f.W - f.R - 4, a + w / 2)), y: up ? top - 5 : top + 14, "text-anchor": "middle", class: on ? "strong" : "" }, signed(p.change)));
-    const pick = () => { selected = p; again(); $("periods").querySelector("[aria-pressed=true]").focus({ focusVisible: false }); };
+    const pick = () => { selected = p; again(); $("periods").querySelector("[aria-pressed=true]").focus({ preventScroll: true, focusVisible: false }); };
     g.addEventListener("click", pick);
     g.addEventListener("keydown", e => {
       const next = shown[shown.indexOf(p) + ({ ArrowLeft: -1, ArrowRight: 1 }[e.key] || 0)];
@@ -41,7 +41,7 @@ function detail(p, shown, all, again) {
   const step = (label, by) => {
     const b = el("button", { type: "button", "aria-label": by < 0 ? "Previous period" : "Next period" }, label);
     b.disabled = !shown[at + by];
-    b.onclick = () => { selected = shown[at + by]; again(); const n = $("perioddetail").querySelectorAll("button")[by < 0 ? 0 : 1]; if (!n.disabled) n.focus({ focusVisible: false }); };
+    b.onclick = () => { selected = shown[at + by]; again(); const n = $("perioddetail").querySelectorAll("button")[by < 0 ? 0 : 1]; if (!n.disabled) n.focus({ preventScroll: true, focusVisible: false }); };
     return b;
   };
   $("perioddetail").replaceChildren(el("div", { class: "panel" },

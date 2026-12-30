@@ -112,7 +112,7 @@ let glide = null, easing = 0, hold = null, held = "";
 const today = () => ({ date: data.last.date, later: 1, simple: { rows: data.model.forecast.map(p => p.slice(1)), line: data.model.points }, adaptive: { start: data.adaptive.forecast[0][0], rows: data.adaptive.forecast.map(p => p.slice(1)), line: data.adaptive.points } });
 const timed = (r, id) => r.timed?.[id] || r[id].rows.map((row, i) => [id === "simple" ? monthStart(monthIndex(r.date) + i + (r.later || 0)) + 14 * DAY : ms(r[id].start) + i * 365.25 / 24 * DAY, ...row]);
 function between(t) {
-  const all = [...past, today()], i = Math.max(0, Math.min(all.length - 2, all.findIndex(r => ms(r.date) > t) - 1)), [a, b] = [all[i], all[i + 1]];
+  const all = [...past, today()], i = Math.max(0, Math.min(all.length - 2, all.findLastIndex(r => ms(r.date) <= t))), [a, b] = [all[i], all[i + 1]];
   const u = Math.max(0, Math.min(1, (t - ms(a.date)) / (ms(b.date) - ms(a.date)))), mix = (p, q) => p.map((v, k) => v + (q[k] - v) * u);
   const out = { date: new Date(t).toISOString(), timed: {} };
   for (const id of ["simple", "adaptive"]) {
@@ -191,7 +191,7 @@ function measures() {
       ...MEASURES.slice(0, 3).map(m => chip(m[0], m[1].replace(/^Month (.)/, (_, c) => c.toUpperCase()), m[1], `var(--s${m[2]})`)))),
     ...row("Other", ...MEASURES.slice(3).map(m => chip(m[0], m[1], m[1], `var(--s${m[2]})`))),
     ...row("Models", ...FITS.filter(f => fitted(f[0]).length).map(([id, name, color, dash]) => chip(id, name, name, color, dash))));
-  if (old) $("measures").querySelector(`[data-id=${old}]`)?.focus({ focusVisible: false });
+  if (old) $("measures").querySelector(`[data-id=${old}]`)?.focus({ preventScroll: true, focusVisible: false });
 }
 
 /* Everything that follows the period slider. */
@@ -242,7 +242,7 @@ function drawPeriod() {
       points: (id === "model" ? monthly : cut)(known(id)) }))],
     { height: room($("weight"), 340), until: open && months ? edge : 0, hold,
       mark: later && past?.length && began > start && began < Math.max(stop, last + 1) ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",
-        step: by => { moveOrigin((origin ?? past.length) + by); $("weight").querySelector(".handle")?.focus(); },
+        step: by => { moveOrigin((origin ?? past.length) + by); $("weight").querySelector(".handle")?.focus({ preventScroll: true }); },
         move: slide, drop: settle } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
@@ -289,5 +289,7 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
   $("composition").addEventListener("toggle", drawPeriod);
   let width = innerWidth, height = innerHeight;     // the height counts in full screen only: phones change it while scrolling
   addEventListener("resize", () => { if (innerWidth !== width || document.body.classList.contains("isfull") && innerHeight !== height) { width = innerWidth; height = innerHeight; drawAll(); } });
-  addEventListener("scroll", hideTip, { passive: true });
+  // The outline of the selected element helps with the keyboard only.
+  addEventListener("keydown", e => { if (!e.ctrlKey && !e.metaKey && !e.altKey) document.documentElement.classList.add("keys"); }, true);
+  addEventListener("pointerdown", () => document.documentElement.classList.remove("keys"), true);
 }).catch(error => { console.error(error); $("updated").textContent = "The measurements could not be loaded. Reload the page to try again."; });
