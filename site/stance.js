@@ -20,10 +20,9 @@ function curve(points) {
     return v0 * (1 + 2 * t) * u * u + slope[i] * h * t * u * u + v1 * t * t * (3 - 2 * t) - slope[i + 1] * h * t * t * u;
   };
 }
-const SPINE = curve([[60, 0], [84, -.4], [105, .6], [126, -.7], [146, -.4], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
-const dome = y => Math.exp(-(Math.abs((y - 87) / (y < 87 ? 10.5 : 11.5)) ** 2.6));   // the seat: full down to its lower fold
-const CLOSE = .6, BEND = .38;   // fingers: share of the spread taken away, and bend in radians
-const WIDTH = curve([[76, 1], [88, .945], [93, .945], [101, .97], [112, .99], [122, 1]]);      // share of the width that stays
+const SPINE = curve([[60, 0], [86, .3], [106, -.7], [126, -.6], [146, -.3], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
+const SHORT = .06, CLOSE = .4, BEND = .3;   // fingers: share of the spread taken away, and bend in radians
+const WIDTH = curve([[74, .98], [86, .97], [95, .94], [102, .965], [112, .99], [122, 1]]);      // share of the width that stays
 
 /* The model's fingers are stretched and spread. This closes them and bends them a little, as a change of each point. */
 function relaxed(rest, arm, elbow) {
@@ -70,21 +69,24 @@ export function makeStance(rest, arm, joint, elbow) {
         if (hand[j] || hand[j + 1] || hand[j + 2]) for (let c = 0; c < 3; c++) p[j + c] += hand[j + c];
         const c = [side * joint[0], joint[1], joint[2]], e = [side * elbow[0], elbow[1], elbow[2]];
         const along = ((ax - joint[0]) * axis[0] + (y - joint[1]) * axis[1] + (z - joint[2]) * axis[2]) / long;
-        turn(p, j, -.42 * step(along, long - 5, long + 5) * a, e, 2, 1);        // the elbow less bent
+        for (let k = 0; k < 3; k++) p[j + k] -= (k ? 1 : side) * axis[k] / long * SHORT * Math.max(0, along) * a;   // a little shorter
+        turn(p, j, -.38 * step(along, long - 5, long + 5) * a, e, 2, 1);        // the elbow less bent
         turn(p, j, -side * .13 * a, c, 0, 1);       // the arm closer to the body
       }
       // The trunk: depth, width and curves. The arms follow their shoulder.
       const front = step(z, -1, 7), back = step(z, 1, -6), middle = Math.exp(-((ax / 15) ** 4));
       p[j] *= 1 + (WIDTH(y) - 1) * trunk;
       p[j + 2] += trunk * SPINE(y) + a * SPINE(joint[1]);
-      p[j + 2] += trunk * front * middle * belly * 1.2 * bell(y, 102, 7, 13) + trunk * front * middle * 2.5 * bell(y, 88, 12, 9);
-      p[j + 2] -= trunk * back * seat * 3.4 * dome(y) * Math.exp(-(((ax - 6.5) / 8) ** 4));
-      p[j + 2] += trunk * middle * (front * .9 * bell(y, 123, 9, 9) - back * 1.1 * bell(y, 126, 9, 12));   // a deeper rib cage
-      p[j + 1] -= 3 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
+      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * 2.5 * bell(y, 88, 12, 9);
+      const far = ((ax - 7.2) / (ax < 7.2 ? 7.4 : 9.5)) ** 2 + ((y - 86.5) / (y < 86.5 ? 11.5 : 13)) ** 2;       // each half of the seat is a ball
+      p[j + 2] -= trunk * back * seat * 5.4 * Math.max(0, 1 - far) ** 1.05;
+      p[j] += side * trunk * seat * 1.1 * bell(y, 86, 7, 8) * step(ax, 8, 15);        // and the hips curve out beside it
+      p[j + 2] += trunk * middle * (front * 1.3 * bell(y, 124, 9, 9) - back * 1.5 * bell(y, 126, 9, 12));   // a deeper rib cage
+      p[j + 1] -= 1.1 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
       // The legs come together: moved across, not turned, so that the feet stay flat.
-      const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 6) * .155 * step(ax, 0, 3);
-      if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .2 * step(ax, 12, 4) * bell(y, 78, 14, 7));
+      const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .155 * step(ax, 0, 3);
+      if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .4 * step(ax, 11, 3) * bell(y, 78, 14, 7));
     }
     return p;
   };

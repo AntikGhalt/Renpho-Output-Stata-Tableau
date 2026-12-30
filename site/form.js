@@ -40,5 +40,6 @@ export function bodyForm(size, second = false) {
   const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), roll];
   // Realistic2 stands differently, and only a soft body gets the rounder belly.
   const stance = second ? { belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
+  if (second) relief.push(1);                       // shade that shows the two halves of the seat
   return { amounts, mix, relief, layer: loose, stance };
 }
