@@ -7,13 +7,13 @@ import { makeFull, room } from "./full.js";
 
 const MEASURES = [
   ["month_max", "Month maximum", 1, "Highest of all weights recorded in the month."],
-  ["month_mean", "Month mean adj.", 3, "Average of the weekly minimums that fall in the month. It is adjusted (adj.) for the hour and the number of weigh-ins: each week counts once, with its lowest morning weight, so extra or evening weigh-ins do not raise it. Bulk and cut periods and all yearly averages use this measure."],
+  ["month_mean", "Month mean (adj.)", 3, "Average of the weekly minimums that fall in the month. It is adjusted (adj.) for the hour and the number of weigh-ins: each week counts once, with its lowest morning weight, so extra or evening weigh-ins do not raise it. Bulk and cut periods and all yearly averages use this measure."],
   ["month_min", "Month minimum", 2, "Lowest of all weights recorded in the month."],
-  ["month_plain", "All weigh-ins mean", 4, "Average of every weight recorded in the month. Unlike the measures based on minimums, it does not fall when weigh-ins become more frequent."],
-  ["week_min", "Week minimum", 5, "Lowest morning weight of the week."],
   ["day_min", "Day minimum", 6, "Lowest morning weight of the day."],
+  ["week_min", "Week minimum", 5, "Lowest morning weight of the week."],
   ["eight_weeks", "8-week mean", 7, "Average of the weekly minimums in consecutive blocks of eight weeks."],
   ["season_mean", "Season mean", 8, "Average of the adjusted month means in each calendar quarter."],
+  ["month_plain", "Month mean (all)", 4, "Average of all weights recorded in the month, also the extra and evening ones. Unlike the measures based on minimums, it does not fall when weigh-ins become more frequent."],
 ];
 const PARTS = [
   ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
@@ -89,7 +89,7 @@ function table(inside) {
   const fat = new Map(data.body.body_fat_pct), muscle = new Map(data.body.muscle_kg), n = new Map(data.counts);
   const row = d => el("tr", {}, ...[month(ms(d)), ...maps.map(m => kg(m.get(d))), fat.has(d) ? fat.get(d).toFixed(1) : "–", muscle.has(d) ? muscle.get(d).toFixed(1) : "–", n.get(d)].map(t => el("td", {}, t)));
   $("table").replaceChildren(
-    el("thead", {}, el("tr", {}, ...["Month", "Month mean adj.", "All weigh-ins mean", "Minimum", "Maximum", "Body fat %", "Muscle kg", "Weigh-ins"].map(t => el("th", { scope: "col" }, t)))),
+    el("thead", {}, el("tr", {}, ...["Month", "Month mean (adj.)", "Month mean (all)", "Minimum", "Maximum", "Body fat %", "Muscle kg", "Weigh-ins"].map(t => el("th", { scope: "col" }, t)))),
     el("tbody", {}, ...data.series.month_mean.map(p => p[0]).filter(inside).reverse().map(row)));
 }
 
@@ -172,14 +172,17 @@ function define(id) {
 
 /* The measure buttons, in three rows. The month measures share one frame, with a box that switches them together. */
 function measures() {
+  // On a phone the name stands on two lines, broken where the "|" is.
   const chip = (id, name, full, color, dash) => el("span", { class: "chip" + (shown.has(id) ? " on" : "") },
-    toggle(name, shown.has(id), () => { shown.has(id) ? shown.delete(id) : shown.add(id); drawPeriod(); }, { "data-id": id, "aria-label": full }, el("span", { class: "key" + (dash ? " dash" : ""), style: `--c:${color}` })),
+    toggle("", shown.has(id), () => { shown.has(id) ? shown.delete(id) : shown.add(id); drawPeriod(); }, { "data-id": id, "aria-label": full }, el("span", { class: "key" + (dash ? " dash" : ""), style: `--c:${color}` }), el("span", { class: "words" }, ...name.split("|").flatMap((w, i) => [i ? " " : "", el("span", {}, w)]))),
     info(id, full));
+  const broken = name => name.replace(/ (?=\(adj)|(?<!^Month) (?!\()|(?<=^Month) (?=mean \(all)/, "|");
   const info = (id, full) => {
     const b = el("button", { type: "button", class: "info", "data-define": id, "aria-label": `Definition of ${full}`, title: "Definition" }, "i");
     b.onclick = () => define(id);
     return b;
   };
+  const slid = $("measures").querySelector(".slide")?.scrollLeft || 0;
   const old = document.activeElement?.closest?.("#measures [data-id]")?.dataset.id;
   const on = BASIC.filter(id => shown.has(id)).length;
   const all = el("input", { type: "checkbox", "data-id": "basic" });
@@ -188,9 +191,10 @@ function measures() {
   const row = (label, ...kids) => [el("span", { class: "rowname" }, label), el("div", { class: "chips" }, ...kids)];
   $("measures").replaceChildren(
     ...row("Month", el("div", { class: "joined", role: "group", "aria-label": "Month measures" }, el("label", { class: "all" }, all, "All"),
-      ...MEASURES.slice(0, 3).map(m => chip(m[0], m[1].replace(/^Month (.)/, (_, c) => c.toUpperCase()), m[1], `var(--s${m[2]})`)))),
-    ...row("Other", ...MEASURES.slice(3).map(m => chip(m[0], m[1], m[1], `var(--s${m[2]})`))),
-    ...row("Models", ...FITS.filter(f => fitted(f[0]).length).map(([id, name, color, dash]) => chip(id, name, name, color, dash))));
+      ...MEASURES.slice(0, 3).map(m => chip(m[0], m[0] === "month_mean" ? broken(m[1]) : m[1].replace(/^Month (.)/, (_, c) => c.toUpperCase()), m[1], `var(--s${m[2]})`)))),
+    ...row("Other", ...MEASURES.slice(3).map(m => chip(m[0], broken(m[1]), m[1], `var(--s${m[2]})`))),
+    ...row("Models", ...FITS.filter(f => fitted(f[0]).length).map(([id, name, color, dash]) => chip(id, broken(name), name, color, dash))));
+  const [, others] = $("measures").querySelectorAll(".chips"); others.classList.add("slide"); others.scrollLeft = slid;
   if (old) $("measures").querySelector(`[data-id=${old}]`)?.focus({ preventScroll: true, focusVisible: false });
 }
 
