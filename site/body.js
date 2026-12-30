@@ -46,7 +46,7 @@ export function makeBody(data, weightNear) {
     return k === "high_hip" && c !== d ? Math.round(v * (near("abdomen", d) + near("hips", d)) / (near("abdomen", c) + near("hips", c)) * 10) / 10 : v;
   };
   let date = days.at(-1), base = "", site = "waist", run = 0;
-  let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, model = 2, twice = false;
+  let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, tries = 0, model = 2, twice = false;
   let edits = null, relief, space = 0;               // values being tried out, muscle lines, height in full screen
   let linked = true, hot = new Set(), heat = 0, cooling = 0;   // sites that change together, and those lit while they change
 
@@ -216,8 +216,17 @@ export function makeBody(data, weightNear) {
     if (loading) return;
     loading = true;
     loadBody().then(b => { gpu = makeRenderer(canvas, b); body = b; if (!gpu) throw new Error("no WebGL"); draw(); })
-      .catch(error => { console.error(error); $("bodynote").textContent = "The body could not be drawn in this browser. The numbers are correct."; });
+      .catch(error => {                             // a weak connection, or the phone had no graphics memory: try again
+        console.error(error); gpu = null; loading = false;
+        if (++tries < 3) { setTimeout(() => { if (!gpu) start(); }, 1500 * tries); return; }
+        const again = el("button", { type: "button", class: "link" }, "Try again");
+        again.onclick = () => { tries = 0; start(); };
+        $("bodynote").replaceChildren("The body could not be drawn. The numbers are correct. ", again);
+      });
   }
+  // A phone can take the graphics memory back while the app is in the background. Then the drawing starts again.
+  canvas.addEventListener("webglcontextlost", e => e.preventDefault());
+  canvas.addEventListener("webglcontextrestored", () => { try { gpu = makeRenderer(canvas, body); drawn = null; draw(); } catch (error) { console.error(error); } });
 
   function draw(quick) {
     controls();
@@ -339,6 +348,7 @@ export function makeBody(data, weightNear) {
     if (focus) svg.querySelector(`[data-site=${focus}]`)?.focus({ preventScroll: true, focusVisible: false });
   }
   function pick(name) { site = name; controls(); paint(); }
+  $("tapecard").addEventListener("click", e => { if (site && drawn && !$("bodyview").hidden && !e.composedPath().some(n => n.matches?.("#figure, button, select, input, label, a"))) pick(null); });
 
   /* The site whose tape line is closest to a point on the screen. */
   function tapeAt(e, reach) {
@@ -371,7 +381,7 @@ export function makeBody(data, weightNear) {
     const end = v => {
       removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
       views(); keep();
-      if (!moved && v.type === "pointerup" && Math.abs(v.clientY - y0) <= 6 && (label || line)) pick(label || line.name);
+      if (!moved && v.type === "pointerup" && Math.abs(v.clientY - y0) <= 6 && v.target.closest?.("#figure")) pick(label || line?.name || null);   // a tap beside the parts selects none
     };
     addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   });
@@ -393,7 +403,7 @@ export function makeBody(data, weightNear) {
     $("editpanel").hidden = !edits;
     $("linkrow").hidden = !edits;
     const group = LINKS.find(l => l.includes(site));
-    $("linktext").textContent = !linked ? "Each measurement moves alone" : group ? `${group.map((k, i) => i ? siteName(k).toLowerCase() : siteName(k)).join(", ").replace(/, ([^,]*)$/, " and $1")} move together` : `${siteName(site)} moves alone`;
+    $("linktext").textContent = !linked ? "Each measurement moves alone" : group ? `${group.map((k, i) => i ? siteName(k).toLowerCase() : siteName(k)).join(", ").replace(/, ([^,]*)$/, " and $1")} move together` : site ? `${siteName(site)} moves alone` : "Linked parts move together";
     $("bodylink").replaceChildren(s("svg", { viewBox: "0 0 16 16", width: 15, height: 15, "aria-hidden": true }, s("path", { d: linked ? "M6.5 9.5l3-3M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5" : "M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5M3 3l1.5 1.5M13 13l-1.5-1.5", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" })), linked ? "Unlink" : "Link");
     const kilos = weightNear(date);
     $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${signed(kilos * weight / 100, 1)}\u00a0kg)` : ""}` : "as measured";
@@ -401,7 +411,7 @@ export function makeBody(data, weightNear) {
     $("muscletext").textContent = muscle ? `${signed(muscle, 0)}% (arms ${signed(more, 1)}\u00a0cm)` : "as measured";
     const girth = near("waist", date) * ((1 + fat / 100) ** FAT.waist - 1);
     $("fattext").textContent = fat ? `${signed(fat, 0)}% (waist ${signed(girth, 1)}\u00a0cm)` : "as measured";
-    if (model !== 1 && isFold(site)) site = "waist";
+    if (model !== 1 && site && isFold(site)) site = "waist";
     const both = compared();
     const key = (style, text) => el("span", { class: "item" }, el("span", { class: "key", style: "width:12px;height:12px;" + style }), text);
     $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--tone", "--flat"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));

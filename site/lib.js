@@ -18,8 +18,9 @@ export const s = (tag, attrs, ...kids) => el("svg:" + tag, attrs, ...kids);
 
 export function showTip(x, y, title, rows, chart) {      // chart: its box, when a finger would hide what is next to it
   const tip = $("tip");
-  tip.replaceChildren(el("div", { class: "when" }, title), ...rows.map(([color, value, name]) =>
-    el("div", { class: "row" }, el("span", { class: "key", style: `--c:${color}` }), el("b", {}, value), el("span", {}, name))));
+  tip.replaceChildren(el("div", { class: "when" }, title), ...rows.flatMap(([color, value, name, list = []]) =>
+    [el("div", { class: "row" }, el("span", { class: "key", style: `--c:${color}` }), el("b", {}, value), el("span", {}, name)),
+      ...list.map(([share, by, ends]) => el("div", { class: "row odds" }, el("span", {}, share), el("b", {}, by), el("span", {}, ends)))]));
   tip.hidden = false;
   const box = tip.getBoundingClientRect();
   if (chart && chart.top - box.height - 4 >= 0) {   // over the chart
@@ -136,6 +137,7 @@ export function lineChart(host, lines, opt) {
   const stops = [...new Set(times)].sort((a, b) => a - b);
   const hair = s("line", { y1: f.T, y2: f.height - f.B, stroke: "var(--axis)", visibility: "hidden" });
   f.svg.append(hair);
+  f.tap = e => move(e);
   if (opt.mark) handle(f, opt.mark, x0, x1);
   let at = stops.length - 1;
   const read = (i, cy, touch) => {
@@ -143,9 +145,10 @@ export function lineChart(host, lines, opt) {
     const t = stops[i], px = f.x(t), box = f.svg.getBoundingClientRect(), k = box.width / f.W;
     hair.setAttribute("x1", px); hair.setAttribute("x2", px); hair.setAttribute("visibility", "visible");
     // Each line shows its latest value at that date.
-    const rows = lines.map(l => [l, l.next?.length && t >= l.next[0][0] ? l.next.filter(p => p[0] <= t).at(-1)
+    const rows = lines.map(l => [l, l.next?.length && t >= l.next[0][0] ? t > l.next.at(-1)[0] + 20 * 864e5 ? null : l.next.filter(p => p[0] <= t).at(-1)
       : ahead && t > l.points.at(-1)[0] + 31 * 864e5 ? null : l.points.filter(p => opt.exact ? p[0] === t : p[0] <= t).at(-1)]).filter(r => r[1])
-      .map(([l, p]) => [l.color, opt.value(p[1]) + (p[4] ? "" : p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name + (p[4] ? ` · 50% ±${p[4].toFixed(1)}, 80% ±${p[3].toFixed(1)}, 95% ±${p[2].toFixed(1)}` : "")]);
+      .map(([l, p]) => [l.color, opt.value(p[1]) + (p[4] ? "" : p[2] ? ` ± ${p[2].toFixed(1)}` : ""), l.name,
+        p[4] ? [["50%", p[4]], ["80%", p[3]], ["95%", p[2]]].map(([share, w]) => [share, `±${w.toFixed(1)}`, `(${(p[1] - w).toFixed(1)}–${(p[1] + w).toFixed(1)})`]) : []]);
     showTip(box.left + px * k, cy ?? box.top + box.height / 2, opt.when(t), rows, touch && innerWidth < 640 ? box : null);
   };
   const clear = () => hair.setAttribute("visibility", "hidden"), off = () => { clear(); hideTip(); };
@@ -192,8 +195,9 @@ function handle(f, mark, x0, x1) {
     e.preventDefault(); e.stopPropagation(); hideTip();
     const box = f.svg.getBoundingClientRect(), gap = f.x(mark.at) - (e.clientX - box.left) * f.W / box.width;
     let wait = 0, x = 0;
-    const go = v => { x = v.clientX; wait ||= requestAnimationFrame(() => { wait = 0; mark.move(x0 + ((x - box.left) * f.W / box.width + gap - f.L) / (f.W - f.L - f.R) * (x1 - x0)); }); };
-    const end = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); cancelAnimationFrame(wait); mark.drop(); };
+    let moved = false;                              // a tap on the line reads the values there
+    const go = v => { x = v.clientX; if (!moved && Math.abs(x - e.clientX) < 3) return; moved = true; wait ||= requestAnimationFrame(() => { wait = 0; mark.move(x0 + ((x - box.left) * f.W / box.width + gap - f.L) / (f.W - f.L - f.R) * (x1 - x0)); }); };
+    const end = v => { removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end); cancelAnimationFrame(wait); if (moved) mark.drop(); else if (v.type === "pointerup") f.tap(v); };
     f.svg.parentNode.setPointerCapture(e.pointerId);   // the chart is drawn again during the drag, its place stays
     addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
   });
@@ -224,6 +228,6 @@ export function siteName(site) {
   if (site === "shoulders_old") return "Shoulders, old method";
   if (site === "high_hip") return "High hip";
   const [base, side] = site.split("_"), name = base[0].toUpperCase() + base.slice(1);
-  if (side === "fold") return `${name} thickness`;
+  if (side === "fold") return { abdomen: "Abdominal", arm: "Triceps", thigh: "Mid-thigh" }[base] + " skinfold";
   return side ? (/\d/.test(side) ? `${name} ${side}` : `${side[0].toUpperCase() + side.slice(1)} ${base}`) : name;
 }

@@ -44,6 +44,7 @@ svg text.strong { fill:var(--ink); font-weight:600; }
 #tip { position:fixed; pointer-events:none; z-index:5; background:var(--surface); border:1px solid var(--axis); border-radius:8px; padding:8px 10px; font-size:.8125rem; box-shadow:0 4px 14px rgba(0,0,0,.14); max-width:260px; }
 #tip .when { color:var(--ink2); margin-bottom:2px; }
 #tip .row { display:flex; align-items:center; gap:7px; }
+#tip .odds { padding-left:23px; } #tip .odds span:first-child { width:2.4em; }
 #tip b { font-variant-numeric:tabular-nums; }
 #tip .row span:last-child { color:var(--ink2); }
 details + details { margin-top:12px; }
@@ -82,7 +83,7 @@ h3 { font-size:.95rem; margin:0; }
 
 [hidden] { display:none !important; }
 @media (max-width:760px) {
-  .tiles { grid-template-columns:1fr 1fr; } .tile.hero { grid-column:1/-1; }
+  .tiles { grid-template-columns:1fr 1fr; } .tile { padding:12px; } .tile.hero .value { font-size:1.75rem; line-height:1.25; }
   .pair { grid-template-columns:1fr; gap:16px; }
 }
 button:disabled { opacity:.4; cursor:default; }
@@ -172,9 +173,8 @@ html:not(.keys) :focus { outline:none; } html:not(.keys) .bar:focus .frame { str
 /* Phones: the charts go to the edges of the screen. */
 @media (max-width:640px) {
   main { padding:16px 0 40px; } header, .tiles { margin-inline:12px; }
-  .card { padding:14px 12px; border-inline:0; border-radius:0; } .card.period { padding:10px 12px; } .card.inside { padding:0; } #bulkcard, #tapecard { padding-bottom:14px; }
+  .card { padding:14px 12px; border-inline:0; border-radius:0; } .card.period { padding:10px 12px; } .card.inside { padding:0; } .card:has(> .expand) { padding-bottom:42px; }
   .card > .chart, #partview > .chart, .pair .chart { margin-inline:-8px; }
-  .expand { top:8px; bottom:auto; }
   .period .picks { gap:5px; } .period .picks button { padding:2px 7px; font-size:.78rem; }
   .card.full { padding:10px 12px; } #fullbar { padding:5px 12px; }
 }

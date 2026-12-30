@@ -30,7 +30,7 @@ const FITS = [
 const TERMS = [
   ["bulk", "Bulk and cut", "Consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points."],
   ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom\"."],
-  ["fold", "Thickness", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
+  ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
 ];
 const shown = new Set(["month_max", "month_min", "month_mean"]);
