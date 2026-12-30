@@ -4,8 +4,9 @@ from itertools import product
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
 
-from . import measures as m
+from . import load, measures as m
 
 # Three ways of measuring the shoulders are in the data, in cm:
 #   47-49  straight across, until December 2022
@@ -330,6 +331,37 @@ def _periods(df, months):
     return rows
 
 
+def reading(df, read):
+    """The periods Claude read in chat, with their figures.
+
+    The dates and the notes are written by hand in data/reading.json. Only
+    weigh-ins up to `through` count, so a download never changes a period that
+    was already read, and later weigh-ins belong to no period until the next
+    reading. The level at a date is the mean of the weekly minimums within two
+    weeks of it.
+    """
+    through = pd.Timestamp(read["through"])
+    known = df[df["date"] <= through]
+    low = m.lowest(known, "weeknumber")
+
+    def level(day):
+        return float(low.loc[(low["date"] - day).abs() <= pd.Timedelta(days=14), "weight_kg"].mean())
+
+    rows = []
+    for p in read["periods"]:
+        start, end = pd.Timestamp(p["start"]), pd.Timestamp(p["end"])
+        weeks = low.loc[low["date"].between(start, end), "weight_kg"]
+        before, after, days = level(start), level(end), (end - start).days
+        rows.append({**p, "days": days, "change": round(after - before, 2),
+                     "per_month": round((after - before) / days * 365.25 / 12, 2),
+                     "from_kg": round(before, 2), "to_kg": round(after, 2),
+                     "mean": round(float(weeks.mean()), 2), "low": float(weeks.min()), "high": float(weeks.max()),
+                     # A boundary day counts with the period that starts there.
+                     "weighins": int(((known["date"] >= start) & ((known["date"] < end) | (end == through))).sum())})
+    return {"read_on": read["read_on"], "through": read["through"], "periods": rows,
+            "waiting": int((df["date"] > through).sum())}
+
+
 def summary(renpho, fit, girths, thickness, past=None):
     df = m.combine(renpho, fit)
     months = m.monthly(df)
@@ -378,6 +410,7 @@ def summary(renpho, fit, girths, thickness, past=None):
         "scale_start": m.RENPHO_START.strftime("%Y-%m-%d"),
         "scale_check": scale_check(scale),
         "periods": _periods(df, months),
+        "reading": reading(df, load.read_reading()),
         "body": {c: _points(body, "month", c) for c in ("body_fat_pct", "fat_kg", "muscle_kg")},
         "girths": tape(girths),
         "thickness": folds(girths, thickness),

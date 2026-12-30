@@ -28,7 +28,8 @@ const FITS = [
   ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast: it starts from your latest weight, and its three bands, from dark to light, should hold the lowest weight of a single week 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
 ];
 const TERMS = [
-  ["bulk", "Bulk and cut", "Consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points."],
+  ["bulk", "Bulk and cut", "Derivative: consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points. AI reading: periods read by Claude from the weekly minimums, where a bulk or a cut moves weight by at least 2 kg."],
+  ["stable", "Stable", "Only in the AI reading: at least two months in which weight may swing but keeps no lasting direction."],
   ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom\"."],
   ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
@@ -251,7 +252,7 @@ function drawPeriod() {
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
   if (glide != null) return;                        // nothing else depends on the date being dragged
-  drawPeriods(data.periods, from, to);
+  drawPeriods(data, from, to);
   if ($("composition").open) {
     const fatNow = cut(data.body.body_fat_pct), span = fatNow.length ? `${month(fatNow[0][0])} – ${month(fatNow.at(-1)[0])}` : "";
     $("fatsub").textContent = [span, "monthly average, % of weight"].filter(Boolean).join(" · ");

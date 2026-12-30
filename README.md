@@ -13,6 +13,7 @@ still in this repository's history.
 | `data/renpho.csv` | One row per weigh-in |
 | `data/google_fit.csv` | Lowest weight per day before the scale |
 | `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`. Add a row for each new session |
+| `data/reading.json` | Bulk, cut and stable periods read by Claude in chat, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |
 | `data/inbox/` | Drop an app export here to add it by hand |
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
 | `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the seasonal and adaptive models with their forecasts, and the skinfolds; and `site/past.json`, what both models would have forecast on past dates |
@@ -31,6 +32,19 @@ out. That is why the job runs once a week.
 
 In the Renpho app, "Custom" is the high hip. Skinfolds saved as Custom 1
 (abdomen), Custom 2 (arm) and Custom 3 (thigh) are read from there too.
+
+## The AI reading
+
+The dashboard shows two versions of the bulk and cut periods. "Derivative" is
+calculated at every update. "AI reading" is a judgement, made in chat and saved
+in `data/reading.json`. The weekly job never changes that file: it only counts
+the weigh-ins that wait for the next reading.
+
+For a new reading, look at the weekly minimums after `through`, extend the last
+period or add new ones, and set `through` to the last weigh-in and `read_on` to
+the day of the reading. Each period starts on the day the one before ends. A
+bulk or a cut moves weight by at least 2 kg, and a stable period lasts at least
+two months. Then rebuild. The figures are calculated from the dates.
 
 ## Run it on a computer
 
