@@ -123,7 +123,27 @@ export function makeBody(data, weightNear) {
     e.preventDefault();
     if (key === "y" || e.shiftKey) go(undone, done); else go(done, undone);
   });
-  for (const id of ["allrange", "musclerange", "fatrange", "foldrange"]) $(id).addEventListener("change", keep);
+  for (const id of ["allrange", "musclerange", "fatrange", "foldrange"]) {
+    const range = $(id);
+    range.title = "Double-click to reset";
+    range.addEventListener("change", keep);
+    // Two clicks or taps at the same place put the slider back. The first one moves it, so go back to before that.
+    let press = null, first = null;
+    range.addEventListener("pointerdown", e => { press = { x: e.clientX, steps: [...done], saved }; });
+    range.addEventListener("pointerup", e => {         // a tap on a slider sends no click
+      const one = press && Math.abs(e.clientX - press.x) < 8 ? { ...press, at: performance.now() } : null;
+      press = null;
+      if (!one || !first || one.at - first.at > 450 || Math.abs(one.x - first.x) > 24) { first = one; return; }
+      const { steps, saved: before } = first;
+      first = null;
+      setTimeout(() => {                            // after the slider's own last change
+        if (!edits) return;
+        range.value = 0; range.oninput();
+        done = steps; saved = before;
+        keep(); controls();
+      }, 30);
+    });
+  }
   /* Multiply some of the values on screen; the ones changed by hand keep their change. */
   function scale(names, factor) {
     for (const k of names) multiply(k, factor(k));

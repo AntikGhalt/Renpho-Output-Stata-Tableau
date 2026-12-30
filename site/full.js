@@ -3,7 +3,7 @@ import { $, el, s } from "./lib.js";
 
 const CARDS = [["weightcard", true], ["bulkcard", true], ["tapecard", false], ["comparecard", false]];   // true: keep the period slider
 const CHARTS = { weightcard: "weight", bulkcard: "periods", tapecard: "part", comparecard: "years" };
-let now = -1, redraw = () => {}, back = null, lying = false;
+let now = -1, redraw = () => {}, back = null, lying = false, entered = 0;
 
 /* A phone lying down, and any phone. There the chart gets the screen, and everything else scrolls with it. */
 export const short = () => matchMedia("(max-height: 520px) and (min-width: 600px)").matches;
@@ -15,7 +15,7 @@ export function room(host, normal) {
   const card = host.closest(".full");
   if (!card) return short() ? Math.min(normal, Math.max(220, document.documentElement.clientHeight - 24)) : normal;
   if (host.id === "figure" && beside()) return card.clientHeight - (short() ? 8 : 24);   // the controls are next to the body, not above it
-  if (small() && host.id !== "figure") return short() ? card.clientHeight - 8 : Math.max(300, card.clientHeight - (card.contains($("periodcard")) ? $("periodcard").offsetHeight : 90) - 12);
+  if (small() && host.id !== "figure") return short() ? card.clientHeight - 8 : Math.max(280, Math.min(host.clientWidth, card.clientHeight - (card.contains($("periodcard")) ? $("periodcard").offsetHeight : 90) - 12));   // upright: no higher than wide
   const seen = card.scrollTop;                      // hiding the chart to measure must not move the screen
   host.style.display = "none";
   const used = Math.max(...[...card.children].map(c => c.getBoundingClientRect().bottom)) - card.getBoundingClientRect().top + card.scrollTop;
@@ -36,9 +36,9 @@ function show(i) {
   card.classList.add("full");
   fit();
   if (first) {                                      // where the browser can, hide its own bars too
-    // On a phone it stays in the page: the browser would show a notice over the chart. The back button then leaves it.
-    if (matchMedia("(pointer: coarse)").matches) { history.scrollRestoration = "manual"; history.pushState({ full: true }, ""); }
-    else document.documentElement.requestFullscreen?.().catch(() => {});
+    // Where it cannot, full screen stays in the page and the back button leaves it.
+    const inPage = () => { if (now >= 0) { history.scrollRestoration = "manual"; history.pushState({ full: true }, ""); } };
+    if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(inPage); else inPage();
     $("fullnext").focus({ preventScroll: true, focusVisible: false });
   }
   redraw(); fit();
@@ -88,9 +88,9 @@ export function makeFull(draw) {
   $("fullnext").onclick = () => show(now + 1);
   $("fullexit").replaceChildren(icon("M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"));
   $("fullexit").onclick = leave;
-  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) leave(); });
+  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) leave(); else entered = performance.now(); });
   addEventListener("popstate", () => { leave(); history.scrollRestoration = "auto"; });
   if (history.state?.full) history.replaceState(null, "");      // the page was loaded again
-  addEventListener("resize", () => { if (now >= 0) { fit(); requestAnimationFrame(() => { if (now >= 0 && small() && short() !== lying) aim(); lying = short(); }); } });
+  addEventListener("resize", () => { if (now >= 0) { fit(); requestAnimationFrame(() => { if (now >= 0 && small() && (short() !== lying || performance.now() - entered < 1000)) aim(); lying = short(); }); } });
   addEventListener("keydown", e => { if (e.key === "Escape" && now >= 0) leave(); });
 }
