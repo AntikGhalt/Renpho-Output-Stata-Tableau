@@ -279,6 +279,10 @@ ax=np.abs(there[:,0])
 roll=out*(3.6*band(101.5,5,3.4,0,70)-1.1*band(95.6,1.6,2.4,0,72)-1.1*band(107.4+.014*np.minimum(ax,16)**2,1.6,1.6,0,42)+1.*band(113.5,4,3.5,0,55)
           +2.4*side_-.2*band(96.2,2,2.5,118,38)-.9*band(109.6+.25*(there[:,2]+2).clip(-9,0),1.7,1.7,115,26)+.8*band(114.5,4,3.5,118,32))[:,None]
 hang=band(101.5,5,3.9,0,60); roll[:,1]-=6.6*hang*(1-.22*band(99.2,1.8,1.8,0,34))+2.4*side_
+if FEMALE:                                           # a woman's roll sits lower, over the waistband, softer; over the navel the belly goes back and the sides come out
+    roll=out*(3.*band(100.5,5.5,4.2,0,64)-1.9*band(108.2+.012*np.minimum(ax,16)**2,2.6,2.4,0,50)-1.3*band(115,6,5,0,48)
+              +4.4*band(101.8,4.6,4.,110,42)-2.9*band(109.6,3,2.6,115,40)+1.3*band(116,4.5,4,115,38))[:,None]
+    hang=band(100.5,6,4.2,0,60); roll[:,1]-=3.2*hang+1.6*side_; roll=even(roll,3)
 roll=even(roll,2); report('roll',roll); morph['roll+']=(roll*keep[:,None])[order]
 # Where a longer tape goes. A site has its plain change, and two others: as fat and as muscle.
 def level(n): return middle(there,rings[n])[1]
@@ -342,6 +346,11 @@ for q in '+-':
         full[:,2]+=(1 if q=='+' else -1)*.09*(here[:,2]-middle(here,rings['shoulders'])[2])*np.exp(-((h-138)/12)**2)*(1-ramp(ax,20,30)); morph['shoulders'+q]=even(full,8)[order]
         for s_ in ('left','right'): full=np.zeros_like(here); full[order]=morph[f'calf_{s_}{q}']; morph[f'calf_{s_}{q}']=even(full,14)[order]
 for q,d in (('fat',round_),('thin',gaunt)): morph[q+'_face+']=(even(d,2)*(ramp(h,150,157)*(1-ramp(h,170,176)))[:,None])[order]
+if FEMALE:                                           # around the navel every change is a smooth surface, so that the navel is carried along and never pushed out
+    near=np.hypot(there[:N0,0],h[:N0]-107.6); front=(there[:N0,2]>gz)&(arms[:N0]<.1); rim=front&(near>3.2)&(near<9); mid=front&(near<4.6)
+    def curve(m): x,y=there[:N0][m,0],h[:N0][m]-107.6; return np.stack([1+0*x,x,y,x*x,x*y,y*y,x*x*y,y*y*y],1)
+    fit_=curve(mid)@np.linalg.pinv(curve(rim)); share=(1-smoothstep((near[mid]-2.6)/2))[:,None]
+    for d in morph.values(): m_=d[:N0]; m_[mid]=m_[mid]*(1-share)+(fit_@m_[rim])*share; d[:N0]=m_
 if FEMALE:                                           # hair is drawn back: a little higher than the skin, with a knot behind
     e_=GUIDE[eyes][GUIDE[eyes][:,0]>0]; ey,ez=e_[:,1].mean(),e_[:,2].max(); gx=np.abs(GUIDE[:,0]); bk=ez-GUIDE[:,2]
     hairline=ey+5.9-.05*gx**2*(1-ramp(bk,3,9))-4.6*ramp(bk,4.5,7.5)-5*ramp(bk,10.5,15)

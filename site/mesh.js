@@ -95,9 +95,9 @@ export async function loadBody(sex = "male") {
     }
     return stand(p, how);
   };
-  // Where the thigh is really measured: about 70 cm over the floor. "upright" is a level cut that gets there once
+  // Where the thigh is really measured: about 73 cm over the floor. "upright" is a level cut that gets there once
   // the body stands; "apart" is for the model with its legs apart, square to the leg, and a little higher on a woman, whose legs start lower.
-  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", 72.2, 0], ["apart", woman ? 75 : 70, .17]]) {
+  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", 76.4, 0], ["apart", woman ? 76 : 73, .17]]) {
     const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - height - tilt * (rest[i * 3] * side - 13), leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
     for (let i = 0; i < f.length; i++) {
       const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
