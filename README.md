@@ -14,7 +14,7 @@ still in this repository's history.
 | `data/google_fit.csv` | Lowest weight per day before the scale |
 | `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`. Add a row for each new session |
 | `data/profile.json` | Sex and height, for the 3D body: see [below](#sex-and-height) |
-| `data/reading.json` | Bulk, cut and stable periods read by Claude in chat, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |
+| `data/reading.json` | Bulk, cut and stable periods read by Claude, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |
 | `data/inbox/` | Drop an app export here to add it by hand |
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
 | `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the seasonal and adaptive models with their forecasts, and the skinfolds; and `site/past.json`, what both models would have forecast on past dates |
@@ -56,15 +56,27 @@ The body appears once every tape site was measured at least once, high hip
 ## The AI reading
 
 The dashboard shows two versions of the bulk and cut periods. "Derivative" is
-calculated at every update. "AI reading" is a judgement, made in chat and saved
-in `data/reading.json`. The weekly job never changes that file: it only counts
-the weigh-ins that wait for the next reading.
+calculated at every update. "AI reading" is a judgement, saved in
+`data/reading.json`. The weekly download never changes that file: it only counts
+the weigh-ins that wait for the next reading. A scheduled task in the Claude
+project makes the new reading every Monday, some hours after the download.
 
-For a new reading, look at the weekly minimums after `through`, extend the last
-period or add new ones, and set `through` to the last weigh-in and `read_on` to
-the day of the reading. Each period starts on the day the one before ends. A
-bulk or a cut moves weight by at least 2 kg, and a stable period lasts at least
-two months. Then rebuild. The figures are calculated from the dates.
+For a new reading:
+
+1. Run `python -m pipeline.reading`, which prints the weekly minimums and the
+   present periods. Read the whole history, not only the new weeks. Earlier
+   periods and notes can change when later weeks show them in another light.
+2. Edit `data/reading.json`. Each period starts on the day the one before ends.
+   A bulk or a cut moves weight by at least 2 kg, and a stable period lasts at
+   least two months. Only the last period may be smaller, with certainty `low`.
+   Notes are about weight only, never about the tape measurements. Set `through`
+   to the last weigh-in and `read_on` to the day of the reading.
+3. Run `python -m pipeline.reading` again to see the figures, and
+   `python -m pytest -k reading`.
+4. Push the file to any branch, then run the "Place AI reading" action with the
+   name of that branch. It takes only `data/reading.json` from the branch, tests
+   it, rebuilds the data of `main` and publishes. It waits for the weekly
+   download if that is running, so the two never overwrite each other.
 
 ## Run it on a computer
 
