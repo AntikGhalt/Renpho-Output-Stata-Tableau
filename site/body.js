@@ -29,6 +29,8 @@ const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes
 /* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
    Waist and hips are wider than his .70 and .85, by choice. Abdomen and high hip are between waist and hips. */
 const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
+/* The classical rules have no skinfolds. These are the means, in cm, of professional soccer players (Petri 2024, PMC10975034). */
+const LEAN = { male: { arm_fold: .65, abdomen_fold: .87, thigh_fold: .86 }, female: { arm_fold: 1.26, abdomen_fold: 1.36, thigh_fold: 1.94 } };
 const MODELS = [["Stylized", 2], ["Mannequin", 1], ["Realistic", 3]];   // 0 is an older mannequin without folds, not shown
 const real = id => id === 1 || id === 3;             // shaped by tape and folds; Realistic also has skin and stands naturally
 const POSE = [, "apart", , "upright"];               // how it stands, which sets where the thigh is measured
@@ -192,9 +194,10 @@ export function makeBody(data, weightNear) {
     fold = f;
     scale(FOLDED, () => by);
   };
-  $("classic").onclick = () => {                    // each site goes to its own classical value; the chest stays
+  $("classic").onclick = () => {                    // each site goes to its own classical value, the folds to an athlete's; the chest stays
     reset();
     for (const k of SHAPED) { const share = IDEAL[k] ?? IDEAL[k.split("_")[0]]; if (share) edits[k] = Math.round(near("chest", date) * share * 10) / 10; }
+    if (folds) Object.assign(edits, LEAN[sex] ?? LEAN.male);
     light(Object.keys(edits));
     keep(); draw();
   };
