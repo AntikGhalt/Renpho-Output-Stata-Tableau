@@ -25,7 +25,7 @@ const BASIC = ["month_max", "month_mean", "month_min"];
 const FITS = [
   ["smooth", "Smooth line", "var(--ink)", false, "A curve through the weekly minimums that follows bulks and cuts but not the noise of single weeks. It has no band, because it is only a clearer view of the data."],
   ["model", "Seasonal model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months. The dotted part is the forecast. Its three bands, from dark to light, should hold the mean of a single month 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
-  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast: it starts from your latest weight, and its three bands, from dark to light, should hold the lowest weight of a single week 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
+  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast of the line itself: it goes on from where the line ends, so your latest weight can be above or below it. Its three bands, from dark to light, are for your weight, not for the line: they should hold the lowest weight of a single week 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
 ];
 const TERMS = [
   ["bulk", "Bulk and cut", "Derivative: consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points. AI reading: periods read by Claude from the weekly minimums, where a bulk or a cut moves weight by at least 2 kg."],
@@ -246,11 +246,11 @@ function drawPeriod() {
   const furthest = new Date(Math.min(last, stop)); furthest.setUTCMonth(furthest.getUTCMonth() + months, 28);
   const edge = +furthest;
   const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
-  // The dotted part starts where the line ends. The adaptive forecast itself starts at the latest weight, so it reaches it after two weeks.
+  // The dotted part starts where the line ends. The seasonal line ends in the middle of its last month, so its forecast is joined to it.
   const next = (id, r = then || said) => {
     if (!open || !months) return [];
     const kind = id === "model" ? "simple" : id, end = r[kind].line.at(-1), at = ms(end[0]) + (id === "model" ? 14 * DAY : 0);
-    const rows = [[at, end[1], end[2], end[2] * .654, end[2] * .344], ...timed(r, kind).slice(id === "model" ? 0 : 1, id === "model" ? months : months * 2 + 1).filter(p => p[0] > at)];
+    const rows = id !== "model" ? timed(r, kind).slice(0, months * 2 + 1) : [[at, end[1], end[2], end[2] * .654, end[2] * .344], ...timed(r, kind).slice(0, months).filter(p => p[0] > at)];
     const out = rows.findIndex(p => p[0] > edge);
     if (out < 1) return rows;
     const [p, q] = [rows[out - 1], rows[out]], w = (edge - p[0]) / (q[0] - p[0]);        // it stops at the edge of the chart

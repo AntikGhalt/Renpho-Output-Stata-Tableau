@@ -174,7 +174,8 @@ def adaptive_model(points, start="2018-10-01", ahead=AHEAD):
     tried, and the results are averaged by how well each explains the data.
 
     "points" is [week, line, half width of its 95% interval]. "forecast" is
-    [day, expected weight, half width for the weight of a single week].
+    [day, line, half width for the weight of a single week]: it goes on from the
+    end of the line, so the short deviation of the latest weeks is not in it.
     """
     points = [p for p in points if p[0] >= start]
     if len(points) < 60:
@@ -202,10 +203,12 @@ def adaptive_model(points, start="2018-10-01", ahead=AHEAD):
         root = np.linalg.cholesky(seen + cycle ** 2 * fade(near, length) + short ** 2 * fade(near, weeks) + noise ** 2 * np.eye(len(t)))
         z = np.linalg.solve(root, y - mean)
         line = cross + cycle ** 2 * fade(far, length)
-        line[:, past:] += short ** 2 * fade(far[:, past:], weeks)      # the forecast starts from the latest weight
         v = np.linalg.solve(root, line)
         spread = own + cycle ** 2 - (v ** 2).sum(axis=0)
-        spread[past:] += short ** 2 + noise ** 2
+        # The bands are for a weight, which also has a short deviation and noise. What the data already say about that
+        # deviation is partly in the line too, so the two do not simply add up.
+        brief = np.linalg.solve(root, short ** 2 * fade(far[:, past:], weeks))
+        spread[past:] += short ** 2 + noise ** 2 - 2 * (v[:, past:] * brief).sum(axis=0)
         fits.append((-z @ z / 2 - np.log(np.diag(root)).sum(), mean + v.T @ z, spread))
     score = np.array([f[0] for f in fits])
     weight = np.exp(score - score.max())
@@ -226,7 +229,7 @@ def past_forecasts(weeks, months, ahead=AHEAD):
     """What both models would have said on the first day of every past month.
 
     Each forecast sees only the weights before its date, and estimates the model
-    again from them. Rows are [expected weight, half widths of the 95%, 80% and
+    again from them. Rows are [the line further on, half widths of the 95%, 80% and
     50% band], one for each half month (adaptive) or month (simple). "line" is
     the model's line as it was on that date with its 95% interval, the adaptive
     one thinned from the end so that its last point stays.

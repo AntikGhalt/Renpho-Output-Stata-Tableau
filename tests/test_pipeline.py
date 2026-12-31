@@ -153,7 +153,7 @@ def test_adaptive_model_follows_a_turn_and_widens_over_gaps():
     fit = build.adaptive_model(points)
     at = {p[0]: p for p in fit["points"]}
     end = at[points[-1][0]]
-    assert end[1] < y.max() - 1.5 and abs(fit["forecast"][0][1] - y[-1]) < .8
+    assert end[1] < y.max() - 1.5 and fit["forecast"][0][:2] == end[:2]        # the forecast goes on from the line
     assert at[days[90].strftime("%Y-%m-%d")][2] > 1.2 * at[days[40].strftime("%Y-%m-%d")][2]
     wide = [p[2] for p in fit["forecast"]]
     assert wide[-1] > wide[6] > wide[0] and len(wide) == 49
