@@ -103,7 +103,7 @@ export function lineChart(host, lines, opt) {
   lines = lines.filter(l => !l.faint);
   const all = [...lines, ...faint.map(l => ({ points: l.points.map(p => [p[0], p[1]]) }))].flatMap(l => [...l.points, ...(l.next || [])]), vals = all.flatMap(p => p[2] ? [p[1] - p[2], p[1] + p[2]] : [p[1]]), times = all.map(p => p[0]);
   const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times, opt.until || -Infinity)];
-  const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * 0.08, 0.3);
+  const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * Math.max(0.08, opt.main ? 23 / Math.max(60, opt.height - 86) : 0), 0.3);   // room for a value over the highest and under the lowest point
   const lo = Math.min(Math.min(...vals) - pad, opt.hold?.lo ?? Infinity), hi = Math.max(Math.max(...vals) + pad, opt.hold?.hi ?? -Infinity);
   const f = frame(host, opt.height, lo, hi, x0, x1, opt.label);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
