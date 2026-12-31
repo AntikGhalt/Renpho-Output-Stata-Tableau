@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, fillThroat, makeRoom, makeLimbs, smoothSides } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, round, fillThroat, makeRoom, makeLimbs, smoothSides } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -225,7 +225,8 @@ export async function loadBody(sex = "male") {
       }
     }
     else if (woman && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide); level(); }      // no groove in the front of her shorts
-    if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) drape(p, arm, guide, hung); level(); }
+    else if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide, 0, hung); level(); }
+    if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) (woman ? drape : round)(p, arm, guide, hung); level(); }
     if (mix.neck?.fat && goal.neck) {
       fillThroat(p, arm, guide, mix.neck.fat);
       const now = around(p, "neck"), side = goal.neck < now ? -1 : 1;

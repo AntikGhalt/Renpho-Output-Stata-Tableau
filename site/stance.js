@@ -155,21 +155,21 @@ export function closeLegs(p, arm, model, grown = 0) {
 }
 
 /* The front of the shorts is one smooth surface: beside its middle line it takes the depth found a little further out. */
-export function flatten(p, arm, model, grown = 0) {
+export function flatten(p, arm, model, grown = 0, much = 1) {
   const beside = [], n = arm.length;
   for (let i = 0; i < n; i++) {                     // very large thighs push the middle past itself: each side stays on its own
     const j = i * 3, x = model[j], ax = Math.abs(x);
-    if (arm[i] < 20 && model[j + 2] > 3 && ax > .1 && ax < 6) p[j] = Math.sign(x) * Math.max(Math.sign(x) * p[j], .5 * ax * step(p[j + 1], 82, 88) * step(p[j + 1], 108, 102));
+    if (arm[i] < 20 && model[j + 2] > 3 && ax > .1 && ax < 6) p[j] = Math.sign(x) * Math.max(Math.sign(x) * p[j], .5 * much * ax * step(p[j + 1], 82, 88) * step(p[j + 1], 108, 102));
   }
   for (let i = 0; i < n; i++) { const [x, y, z] = p.subarray(i * 3, i * 3 + 3), ax = Math.abs(x); if (arm[i] < 20 && model[i * 3 + 2] > 3 && y > 80 && y < 108 && ax > 2.6 && ax < 4.8) beside.push([y, z]); }
   if (!beside.length) return;
   const depth = y => { let t = 0, w = 0, ty = 0, yy = 0, yz = 0; for (const [a, z] of beside) { const d = a - y, g = Math.exp(-d * d / 4); w += g; t += g * z; ty += g * d; yy += g * d * d; yz += g * d * z; } const m = ty / w, v = yy / w - m * m; return w > 1e-3 ? t / w - m * (yz / w - m * t / w) / Math.max(v, .5) : NaN; };   // a straight line through the points near this height; none where there are no points
   const top = 98 - 6 * step(grown, .04, .14);       // a belly that has grown hangs over the shorts: it keeps its own curve
   for (let i = 0; i < n; i++) {
-    const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, top + 6, top) : 0;
+    const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, top + 6, top) * (1 - step(grown, .17, .27) * step(model[j + 1], 96, 99)) : 0;      // skin that hangs this low is still belly
     if (!share) continue;
     const by = depth(y) - z;
-    if (by === by) p[j + 2] += share * Math.max(-6, Math.min(6, by));
+    if (by === by) p[j + 2] += much * share * Math.max(-6, Math.min(6, by));
   }
 }
 
@@ -180,6 +180,11 @@ export function drape(p, arm, model, much) {
     const j = i * 3; if (arm[i] < 20 && model[j + 2] > 0) p[j + 2] += 5 * much * step(model[j + 2], 0, 6) * bell(p[j], 0, 15, 15) * bell(p[j + 1], 101, 11, 13);
   }
   tighten(p, arm, model, 80, 121, 20, (ax, y, z) => much * step(ax, 20, 11) * step(y, 80, 86) * step(y, 121, 114) * (.95 - .3 * step(y, 98, 106)) * step(z, 3, 6));
+}
+
+/* A man's large belly hangs over the shorts, so only its skin is made round: no hollow at the navel. */
+export function round(p, arm, model, much) {
+  tighten(p, arm, model, 88, 124, 20, (ax, y, z, own) => .85 * much * step(ax, 20, 11) * step(own, 97, 102) * step(y, 90, 95) * step(y, 124, 116) * step(z, 3, 6));
 }
 
 /* The same under the chin: fat fills the corner between chin and throat. */
@@ -206,7 +211,7 @@ function tighten(p, arm, model, LOW, HIGH, WIDE, part) {
     map.push(tight.map((_, k) => { let t = 0, w = 0; for (let d = -6; d <= 6; d++) { const g = Math.exp(-d * d / 12); t += g * tight[Math.max(0, Math.min(ROWS - 1, k + d))]; w += g; } return t / w; }));
   }
   for (const i of own) {
-    const j = i * 3, ax = Math.abs(p[j]), y = p[j + 1], share = part(ax, y, model[j + 2]);
+    const j = i * 3, ax = Math.abs(p[j]), y = p[j + 1], share = part(ax, y, model[j + 2], model[j + 1]);
     if (!share) continue;
     const a = Math.min(WIDE - .001, ax), b = Math.max(0, Math.min(ROWS - 1.001, y - LOW)), u = Math.floor(a), v = Math.floor(b), s = a - u, t = b - v;
     const to = (map[u][v] * (1 - s) + map[u + 1][v] * s) * (1 - t) + (map[u][v + 1] * (1 - s) + map[u + 1][v + 1] * s) * t;
