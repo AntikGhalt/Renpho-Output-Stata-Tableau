@@ -39,7 +39,9 @@ export function bodyForm(size, second = false) {
   const show = (part, k) => clamp(k * amounts[(part[0] === "b" ? "thin_" : "muscle_") + part.slice(1)] * Math.exp(-2 * soft[part.slice(1)]), 0, 1);
   const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), roll];
   // The Realistic model stands differently, and only a soft body gets the rounder belly.
-  const stance = second ? { belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
+  const thigh = (size("thigh_left") + size("thigh_right")) / 2;       // large by itself, or for these hips
+  const large = { thigh: clamp(Math.log(thigh / 62), 0, .35), full: clamp(1.8 * Math.log(thigh / size("hips") / .625), 0, .35) };
+  const stance = second ? { ...large, belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
   if (second) relief.push(1);                       // shade that shows the two halves of the seat
-  return { amounts, mix, relief, layer: loose, stance };
+  return { amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
 }

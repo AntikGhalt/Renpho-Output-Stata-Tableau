@@ -67,6 +67,18 @@ function relaxed(rest, arm, elbow) {
   return out;
 }
 
+/* A large thigh is full down to the knee, and not only at its top. thigh: how much larger it is than about 62 cm, as a
+   logarithm; full: the same against the hips. Gives the change of width and depth at each height. */
+const taper = (y, thigh, full) => Math.max(.4 * thigh, .5 * full) * bell(y, 61, 10, 8) - .5 * thigh * bell(y, 83, 7, 4);
+
+/* The same for the model with its legs apart, where the tape is about 2 cm lower on the leg. */
+export function taperLegs(p, rest, arm, { thigh, full }) {
+  if (thigh || full) for (let i = 0; i < arm.length; i++) {
+    const j = i * 3, y = rest[j + 1], side = rest[j] < 0 ? -1 : 1, more = (1 - arm[i] / 255) * taper(y + 2, thigh, full);
+    if (more) { p[j] += (rest[j] - side * (11.5 + Math.max(0, 78 - y) * .1)) * more; p[j + 2] += (rest[j + 2] - 1) * more; }
+  }
+}
+
 /* arm: 0 to 255, how much each point belongs to an arm. joint and elbow: of the left arm. */
 export function makeStance(rest, arm, joint, elbow) {
   const count = arm.length;
@@ -76,8 +88,9 @@ export function makeStance(rest, arm, joint, elbow) {
   };
   const axis = [0, 1, 2].map(c => elbow[c] - joint[c]), long = Math.hypot(...axis);
   const hand = relaxed(rest, arm, elbow);
-  /* belly and seat: how much of the rounder outline to draw, from 0 for a lean body to 1 and more. */
-  return function stand(p, { belly = 1, seat = 1 } = {}) {
+  /* belly and seat: how much of the rounder outline to draw, from 0 for a lean body to 1 and more.
+     thigh and full: see taper. */
+  return function stand(p, { belly = 1, seat = 1, thigh = 0, full = 0 } = {}) {
     for (let i = 0; i < count; i++) {
       const j = i * 3, x = rest[j], y = rest[j + 1], z = rest[j + 2], a = arm[i] / 255, trunk = 1 - a, side = x < 0 ? -1 : 1, ax = Math.abs(x);
       if (a > 0) {
@@ -102,6 +115,10 @@ export function makeStance(rest, arm, joint, elbow) {
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
       const slim = .035 * trunk * bell(y, 73, 10, 8);                           // the thigh tapers from under the seat
       p[j] -= side * (ax - 9 - Math.max(0, 88 - y) * .2) * slim; p[j + 2] -= z * slim;
+      if (thigh || full) {
+        const more = trunk * taper(y, thigh, full);
+        p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * more; p[j + 2] += (z - 2) * more;
+      }
       // The legs come together: moved across, not turned, so that the feet stay flat.
       const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .115 * step(ax, 0, 3);
       if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .4 * step(ax, 11, 3) * bell(y, 78, 14, 7));
@@ -115,16 +132,33 @@ export function makeStance(rest, arm, joint, elbow) {
 /* After the tape: relaxed thighs touch under the fork, then part in a narrow V down to the knees. Each leg moves as
    a whole at each height, so its girth stays. */
 const APART = curve([[46, 3.4], [56, 2.8], [66, 1], [73, -.35], [90, -.35]]);    // half the space between the legs, cm
-export function closeLegs(p, arm) {
+export function closeLegs(p, arm, model) {
   const FROM = 44, SIZE = 42, n = arm.length, near = new Float32Array(SIZE).fill(99), move = new Float32Array(SIZE);
   for (let i = 0; i < n; i++) { const b = Math.floor(p[i * 3 + 1]) - FROM; if (arm[i] < 20) for (let k = Math.max(0, b - 1); k <= Math.min(SIZE - 1, b + 1); k++) near[k] = Math.min(near[k], Math.abs(p[i * 3])); }
   for (let k = 0; k < SIZE; k++) move[k] = Math.max(-1.5, Math.min(2.5, near[k] - APART(k + FROM + .5)));
   const soft = Array.from(move, (_, k) => { let t = 0, w = 0; for (let d = -5; d <= 5; d++) { const q = move[Math.max(0, Math.min(SIZE - 1, k + d))], g = Math.exp(-d * d / 9); t += q * g; w += g; } return t / w; });
-    for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n; i++) {
     const j = i * 3, y = p[j + 1], ax = Math.abs(p[j]);
     if (arm[i] > 20 || y > 86) continue;
     const h = Math.max(0, Math.min(SIZE - 1.001, y - .5 - FROM)), b = Math.floor(h), by = (soft[b] + (soft[b + 1] - soft[b]) * (h - b)) * step(y, 86, 80) * step(y, 8, 44);
     const rest = 1.3 * step(ax - by, 3.2, .8) * step(y, 84, 82) * step(y, 72, 77);     // the last of the opening under the fork, filled from the inside
     p[j] -= Math.sign(p[j]) * Math.min(by + rest, ax) * step(ax, 0, .3);
+  }
+  flatten(p, arm, model);
+}
+
+/* The front of the shorts is one smooth surface: beside its middle line it takes the depth found a little further out. */
+function flatten(p, arm, model) {
+  const beside = [], n = arm.length;
+  for (let i = 0; i < n; i++) {                     // very large thighs push the middle past itself: each side stays on its own
+    const j = i * 3, x = model[j], ax = Math.abs(x);
+    if (arm[i] < 20 && model[j + 2] > 3 && ax > .1 && ax < 6) p[j] = Math.sign(x) * Math.max(Math.sign(x) * p[j], .5 * ax * step(p[j + 1], 82, 88) * step(p[j + 1], 108, 102));
+  }
+  for (let i = 0; i < n; i++) { const [x, y, z] = p.subarray(i * 3, i * 3 + 3), ax = Math.abs(x); if (arm[i] < 20 && model[i * 3 + 2] > 3 && y > 80 && y < 108 && ax > 2.6 && ax < 4.8) beside.push([y, z]); }
+  if (!beside.length) return;
+  const depth = y => { let t = 0, w = 0, ty = 0, yy = 0, yz = 0; for (const [a, z] of beside) { const d = a - y, g = Math.exp(-d * d / 4); w += g; t += g * z; ty += g * d; yy += g * d * d; yz += g * d * z; } return (yy * t - ty * yz) / (w * yy - ty * ty); };   // a straight line through the points near this height
+  for (let i = 0; i < n; i++) {
+    const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, 104, 98) : 0;
+    if (share) p[j + 2] += share * Math.max(-6, Math.min(6, depth(y) - z));
   }
 }
