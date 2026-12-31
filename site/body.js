@@ -25,8 +25,9 @@ const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes
 /* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
    Waist and hips are wider than his .70 and .85, by choice. Abdomen and high hip are between waist and hips. */
 const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
-const MODELS = [["Stylized", 2], ["Realistic", 1], ["Realistic2", 3]];   // ["Mannequin", 0] still works, but is hidden for now
-const real = id => id === 1 || id === 3;             // Realistic2 is drawn like Realistic, but stands differently
+const MODELS = [["Stylized", 2], ["Mannequin", 1], ["Realistic", 3]];   // 0 is an older mannequin without folds, not shown
+const real = id => id === 1 || id === 3;             // shaped by tape and folds; Realistic also has skin and stands naturally
+const STYLE = [0, 0, 2, 1];                          // how each model is drawn
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
 export function makeBody(data, weightNear) {
@@ -316,9 +317,9 @@ export function makeBody(data, weightNear) {
   function paint() {
     const size = box(), { W, H, views } = size, both = compared(), back = Math.cos(turn) < -.02;
     const list = real(model) && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
-    const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n)])) : {};
+    const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n, model === 3)])) : {};
     $("figure").style.width = W + "px"; $("figure").style.height = H + "px";
-    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, real(model) ? 1 : model, relief);
+    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, STYLE[model], relief);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
     const undos = [];
@@ -377,7 +378,7 @@ export function makeBody(data, weightNear) {
     let best = null;
     for (const w of size.views) for (const n of SHAPED) {
       if (w.bare && n.startsWith("arm")) continue;
-      const seen = body.ring(drawn, n).map(q => project(q, size, w)), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
+      const seen = body.ring(drawn, n, model === 3).map(q => project(q, size, w)), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
       if (far < reach && (!best || far < best.far)) best = { name: n, far };
     }
     return best;
@@ -435,7 +436,7 @@ export function makeBody(data, weightNear) {
     if (!real(model) && site && isFold(site)) site = "waist";
     const both = compared();
     const key = (style, text) => el("span", { class: "item" }, el("span", { class: "key", style: "width:12px;height:12px;" + style }), text);
-    $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--tone", "--flat", "--tone"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
+    $("bodykey").replaceChildren(...(both ? [key(`background:var(${["--skin", "--skin", "--flat", "--tone"][model]});border:1px solid var(--axis)`, edits ? "Body: your values" : `Body: ${day(ms(date))}`), key("background:none;border:2px solid var(--s2)", `Outline: ${day(ms(base))}`)] : []));
     const kg0 = both && weightNear(base), kg1 = both && weightNear(date);
     $("bodynote").textContent = [!edits && kg0 && kg1 ? `Weight changed by ${signed(kg1 - kg0)} kg between the two dates.` : "",
       both && twice ? "The drawing doubles the changes; the numbers are real." : ""].filter(Boolean).join(" ");

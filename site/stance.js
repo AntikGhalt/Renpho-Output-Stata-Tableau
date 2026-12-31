@@ -1,4 +1,4 @@
-/* Realistic2: the same body standing the way people do, before the tape is fitted.
+/* The Realistic model: the body of the Mannequin standing the way people do, before the tape is fitted.
    The tape gives the length around a level, not how it divides between width and depth. Here the seat and the
    belly get more depth and less width, the back its curves, the shoulders their slope, and the limbs hang.
    Left and right stay equal. All of it is a drawing choice, checked by eye. */
@@ -21,8 +21,8 @@ function curve(points) {
   };
 }
 const SPINE = curve([[60, 0], [86, .3], [106, -.6], [126, -.2], [146, -.2], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
-const LOW = 4.8, SHORT = .06, CLOSE = .75, BEND = .3;   // fingers: share of the spread taken away, and bend in radians
-const WIDTH = curve([[74, .98], [86, .97], [95, .965], [102, .97], [112, .99], [122, 1]]);      // share of the width that stays
+const LOW = 4.8, SHORT = .06, CLOSE = 1.5, BEND = .36, THUMB = .38;   // fingers: share of the spread taken away, bend, and turn of the thumb, in radians
+const WIDTH = curve([[74, .98], [86, .97], [95, 1], [102, .935], [107, .955], [113, .985], [122, 1]]);      // share of the width that stays
 
 /* The model's fingers are stretched and spread. This closes them and bends them a little, as a change of each point. */
 function relaxed(rest, arm, elbow) {
@@ -49,13 +49,20 @@ function relaxed(rest, arm, elbow) {
   const straight = (axes[1].slope + axes[2].slope) / 2;
   for (const [i, q] of points) {
     const s = dot(q, f), w = dot(q, across);
+    // The thumb turns about its root towards the fingers.
+    const u = s - long + 16, o = w - middle - 4.2, thumb = step(.84 * u + .54 * o, .5, 4) * step(o - .35 * u, -.9, .6);
+    if (thumb) {
+      const by = -THUMB * thumb, l = u * Math.cos(by) - o * Math.sin(by), v = u * Math.sin(by) + o * Math.cos(by);
+      for (let c = 0; c < 3; c++) out[i * 3 + c] = (f[c] * (l - u) + across[c] * (v - o)) * (c || rest[i * 3] > 0 ? 1 : -1);
+      if (thumb > .5) continue;
+    }
     if (s < long - 11) continue;
     const { slope, at, knuckle } = axes.reduce((a, b) => Math.abs(w - b.at(s)) < Math.abs(w - a.at(s)) ? b : a);
     if (Math.abs(w - at(s)) > 1.6) continue;         // the thumb
     const by = (Math.atan(straight) - Math.atan(slope)) * CLOSE * step(s, knuckle - .8, knuckle + .8), l = s - knuckle, v = w - at(knuckle);
     const l1 = l * Math.cos(by) - v * Math.sin(by), v1 = l * Math.sin(by) + v * Math.cos(by);
     const bend = BEND * step(l1, 0, 9), l2 = l1 * Math.cos(bend), drop = l1 > 0 ? l1 * Math.sin(bend) : 0;
-    for (let c = 0; c < 3; c++) out[i * 3 + c] = (f[c] * (l2 - l) + across[c] * (v1 - v) + palm[c] * drop) * (c || rest[i * 3] > 0 ? 1 : -1);
+    for (let c = 0; c < 3; c++) out[i * 3 + c] += (f[c] * (l2 - l) + across[c] * (v1 - v) + palm[c] * drop) * (c || rest[i * 3] > 0 ? 1 : -1);
   }
   return out;
 }
@@ -93,8 +100,8 @@ export function makeStance(rest, arm, joint, elbow) {
       p[j + 2] += trunk * middle * (front * 1.3 * bell(y, 124, 9, 9) - back * 1.3 * bell(y, 116, 8, 13));   // a deeper rib cage
       p[j + 1] -= .3 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
-      const full = -.07 * trunk * bell(y, 73, 10, 8);                           // slimmer below the tape, so the thigh tapers from there
-      p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * full * .8; p[j + 2] += z * full;
+      const slim = .035 * trunk * bell(y, 73, 10, 8);                           // the thigh tapers from under the seat
+      p[j] -= side * (ax - 9 - Math.max(0, 88 - y) * .2) * slim; p[j + 2] -= z * slim;
       // The legs come together: moved across, not turned, so that the feet stay flat.
       const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .115 * step(ax, 0, 3);
       if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .4 * step(ax, 11, 3) * bell(y, 78, 14, 7));

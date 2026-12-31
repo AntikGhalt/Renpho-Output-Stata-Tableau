@@ -93,12 +93,21 @@ export async function loadBody() {
     }
     return stand(p, how);
   };
-  const ring = (p, name) => tapeLoop(head.rings[name].map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
-  const around = (p, name) => length(ring(p, name));
+  // Standing upright, the thigh is measured lower: a level cut, about 70 cm over the floor once the body stands.
+  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) {
+    const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - 72.2, leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
+    for (let i = 0; i < f.length; i++) {
+      const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
+      if (leg(a) && leg(b) && at(a) * at(b) < 0) cut.set(a * 65536 + b, [a, b, at(a) / (at(a) - at(b))]);
+    }
+    head.rings[name + "_low"] = [...cut.values()];
+  }
+  const ring = (p, name, upright = false) => tapeLoop((upright && head.rings[name + "_low"] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
+  const around = (p, name, upright) => length(ring(p, name, upright));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
   function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null } = {}) {
-    const names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+    const around = (p, name) => length(ring(p, name, how)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
     if (how) stance(p, how);
     const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
