@@ -159,7 +159,7 @@ def simple_model(points, start="2018-10-01", ahead=AHEAD):
         "forecast": [[str(d), round(float(f), 2), round(float(h), 2)] for d, f, h in zip(later, fx @ b, wide)],
         "per_year": round(float(b[1]), 2), "per_year_ci": round(float(1.96 * cov[1, 1] ** .5), 2),
         "swing": round(float(2 * np.hypot(b[2], b[3])), 1),
-        "r2": round(float(1 - rest.var() / y.var()), 2), "typical_error": round(float((rest ** 2).mean() ** .5), 1),
+        "r2": round(float(1 - rest.var() / y.var()), 2), "r2_trend": round(float(np.corrcoef(x[:, 1], y)[0, 1] ** 2), 2), "typical_error": round(float((rest ** 2).mean() ** .5), 1),
     }
 
 
@@ -236,7 +236,7 @@ def past_forecasts(weeks, months, ahead=AHEAD):
     truth = dict(months)
     after = _next_month(months[-1][0])
 
-    missed, rows = [], []                            # missed: [day when known, months ahead, error / standard error]
+    missed, rows = [], []                            # missed: [day when known, months ahead, error / standard error, error in kg]
     for d in [d for d, _ in months]:
         simple = simple_model([p for p in months if p[0] < d], ahead=ahead)
         adaptive = adaptive_model([p for p in weeks if p[0] < d], ahead=ahead) if simple else None
@@ -246,11 +246,28 @@ def past_forecasts(weeks, months, ahead=AHEAD):
         wide = _bands(said, [e for e in missed if e[0] < d])
         for i, (when, v, h) in enumerate(said):
             if when in truth:                        # a month is known when it is over
-                missed.append((_next_month(when), i + 1, abs(truth[when] - v) / (h / 1.96)))
+                missed.append((_next_month(when), i + 1, abs(truth[when] - v) / (h / 1.96), abs(truth[when] - v)))
         rows.append({"date": d, "adaptive": {"start": adaptive["forecast"][0][0], "rows": _own_bands(adaptive["forecast"]), "line": adaptive["points"][::-4][::-1]},
                      "simple": {"rows": wide, "line": simple["points"]}})
     now = lambda forecast: _bands(forecast, [e for e in missed if e[0] <= after])
-    return {"now": now, "errors": _errors(rows, weeks, truth), "dates": rows}
+    return {"now": now, "errors": _errors(rows, weeks, truth), "week_held": _week_held(rows, weeks), "dates": rows}
+
+
+def _week_held(rows, weeks):
+    """How often the adaptive bands of 50%, 80% and 95% held the lowest weight of a week: the smallest and largest share (%)
+    over all horizons from half a month to a year."""
+    days, low = np.array([np.datetime64(d) for d, _ in weeks]), np.array([v for _, v in weeks])
+    shares = []
+    for i in range(1, 25):
+        inside = []
+        for r in rows:
+            gap = np.abs((days - np.datetime64(r["adaptive"]["start"])).astype(int) - round(i * 365.25 / 24))
+            if gap.min() <= 7 and len(r["adaptive"]["rows"]) > i:
+                v, *half = r["adaptive"]["rows"][i]
+                inside.append([abs(low[gap.argmin()] - v) <= h for h in half[::-1]])
+        if len(inside) >= 12:
+            shares.append(np.mean(inside, axis=0) * 100)
+    return [[round(float(min(s))), round(float(max(s)))] for s in zip(*shares)]
 
 
 def _own_bands(forecast):
@@ -264,18 +281,22 @@ def _bands(forecast, missed):
     A model gives its own standard error. Here it is multiplied by how many of
     them the past forecasts really missed by: the 95th, 80th and 50th percentile
     over similar horizons (from 1/1.6 to 1.6 times as far ahead). With fewer than
-    60 such errors, the band is the model's own (normal). Bands never get
-    narrower further ahead.
+    60 such errors, the band is the model's own (normal). No band is wider than
+    the largest of these errors in kg, unless the model's own is. Bands never
+    get narrower further ahead.
     """
-    ahead, ratio = np.array([e[1] for e in missed]), np.array([e[2] for e in missed])
-    k = []
+    ahead, ratio, kg = (np.array([e[j] for e in missed]) for j in (1, 2, 3))
+    k, most = [], []
     for i in range(len(forecast)):
         at = i + 1
-        near = ratio[(ahead >= at / 1.6) & (ahead <= at * 1.6)] if len(missed) else ratio
-        k.append(np.quantile(near, LEVELS) if len(near) >= 60 else NORMAL)
+        near = (ahead >= at / 1.6) & (ahead <= at * 1.6)
+        enough = near.sum() >= 60
+        k.append(np.quantile(ratio[near], LEVELS) if enough else NORMAL)
+        most.append(kg[near].max() if enough else 0)
     k = np.array(k)
     k = np.array([k[max(0, i - 2):i + 3].mean(axis=0) for i in range(len(k))])       # no jumps between horizons
-    half = np.maximum.accumulate(k * np.array([[f[2] / 1.96] for f in forecast]), axis=0)
+    error = np.array([[f[2] / 1.96] for f in forecast])
+    half = np.maximum.accumulate(np.minimum(k * error, np.maximum(np.array(most)[:, None], NORMAL * error)), axis=0)
     return [[f[1], *(round(float(x), 2) for x in h)] for f, h in zip(forecast, half)]
 
 
@@ -385,7 +406,7 @@ def reading(df, read):
 def summary(renpho, fit, girths, thickness, past=None):
     df = m.combine(renpho, fit)
     months = m.monthly(df)
-    this_year, past_year = m.year_windows(months, df)
+    this_year, past_year = m.year_windows(months)
     last = df.iloc[-1]
 
     scale = renpho[renpho["datetime"] >= m.RENPHO_START].copy()
@@ -408,6 +429,7 @@ def summary(renpho, fit, girths, thickness, past=None):
         adaptive["forecast"] = [[f[0], *w] for f, w in zip(adaptive["forecast"], _own_bands(adaptive["forecast"]))]
     return {
         "errors": (past or {}).get("errors", []),
+        "week_held": (past or {}).get("week_held", []),
         "last": {"date": last["datetime"].strftime("%Y-%m-%d %H:%M"),
                  "weight_kg": float(last["weight_kg"])},
         "weighins": len(df),

@@ -95,10 +95,16 @@ python -m http.server -d site               # open http://localhost:8000
 
 ## Differences from the Stata code
 
-Tests compare the results with Stata's output of 28 May 2026. The month, week
-and day values and the bulk and cut periods are the same. Two things changed:
+Tests compare the results with Stata's output of 28 May 2026. With Stata's own
+weeks, the month values are the same. These rules were changed on purpose:
 
-- **8-week mean:** Stata sorted the rows inside each block in random order, so
-  blocks could start on the wrong day. Blocks are now always eight weeks.
+- **Weeks** run from Monday to Sunday. Stata's began on the weekday of
+  1 January and moved only the Sunday back, so a week could span 21 days.
+- **Bulk and cut:** direction and size of a period both start from the last
+  month of the period before. Stata took the direction from inside the period.
+- **Last year:** the last 12 calendar months against the 12 before. Stata's
+  52 weeks often gave 13 months against 12.
+- **8-week and season means** are dated in the middle of their interval. The
+  blocks are always eight weeks; Stata's could start on the wrong day.
 - **Ties:** when two days share a week's lowest weight, the later day is used.
   Stata picked one at random.

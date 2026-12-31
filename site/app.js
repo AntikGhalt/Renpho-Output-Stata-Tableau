@@ -6,14 +6,14 @@ import { makeBody } from "./body.js";
 import { makeFull, room } from "./full.js";
 
 const MEASURES = [
-  ["month_max", "Month maximum", 1, "Highest of all weights recorded in the month."],
-  ["month_mean", "Month mean (adj.)", 3, "Average of the weekly minimums that fall in the month. It is adjusted (adj.) for the hour and the number of weigh-ins: each week counts once, with its lowest morning weight, so extra or evening weigh-ins do not raise it. Bulk and cut periods and all yearly averages use this measure."],
+  ["month_max", "Month maximum", 1, "Highest of all weights recorded in the month. Before 17 March 2021 only the lowest weight of each day is known, so earlier values are a little lower than they would be today."],
+  ["month_mean", "Month mean (adj.)", 3, "Average of the weekly minimums of the month. Each week counts once, with its lowest morning weight, so extra or evening weigh-ins do not raise it. The adjustment (adj.) is not complete: a week with many weigh-ins comes out lower, by about 0.3 kg with two mornings and 0.5 kg with five. Derivative periods and yearly averages use this measure."],
   ["month_min", "Month minimum", 2, "Lowest of all weights recorded in the month."],
-  ["day_min", "Day minimum", 6, "Lowest morning weight of the day."],
-  ["week_min", "Week minimum", 5, "Lowest morning weight of the week."],
-  ["eight_weeks", "8-week mean", 9, "Average of the weekly minimums in consecutive blocks of eight weeks."],
-  ["season_mean", "Season mean", 8, "Average of the adjusted month means in each calendar quarter."],
-  ["month_plain", "Month mean (all)", 4, "Average of all weights recorded in the month, also the extra and evening ones. Unlike the measures based on minimums, it does not fall when weigh-ins become more frequent."],
+  ["day_min", "Day minimum", 6, "Lowest morning weight of the day, or of any hour if there is no morning weight."],
+  ["week_min", "Week minimum", 5, "Lowest morning weight of the week, from Monday to Sunday, or of any hour if there is no morning weight."],
+  ["eight_weeks", "8-week mean", 9, "Average of the weekly minimums in consecutive blocks of eight weeks, drawn in the middle of the block."],
+  ["season_mean", "Season mean", 8, "Average of the adjusted month means in each calendar quarter, drawn in the middle of the quarter."],
+  ["month_plain", "Month mean (all)", 4, "Average of all weights recorded in the month, also the extra and evening ones. Unlike the measures based on minimums, it does not fall when weigh-ins become more frequent. Before 17 March 2021 only the lowest weight of each day is known, so it averages those."],
 ];
 const PARTS = [
   ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
@@ -24,15 +24,19 @@ const PARTS = [
 const BASIC = ["month_max", "month_mean", "month_min"];
 const FITS = [
   ["smooth", "Smooth line", "var(--ink)", false, "A curve through the weekly minimums that follows bulks and cuts but not the noise of single weeks. It has no band, because it is only a clearer view of the data."],
-  ["model", "Seasonal model", "var(--ink2)", true, "A straight trend plus one yearly wave, the same for all years. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months. The dotted part is the forecast. Its three bands, from dark to light, should hold the mean of a single month 50%, 80% and 95% of the time. Their width comes from how far past forecasts missed."],
-  ["adaptive", "Adaptive model", "var(--s7)", false, "A Bayesian model with a trend that can change speed, a yearly wave and a slow cycle of bulks and cuts. Recent weights count most: a new direction that lasts for months bends the line, while changes of a few weeks stay outside it. The distance between your weight and the line is therefore what the model considers temporary. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part is the forecast of the line itself: it goes on from where the line ends, so your latest weight can be above or below it. Its three bands, from dark to light, show where the model believes that the line will be, with a probability of 50%, 80% and 95%. They go on from the band of the line. They are for the trend, but on past dates they also held the lowest weight of a week about as often."],
+  ["model", "Seasonal model", "var(--ink2)", true, "A straight trend plus the same yearly wave every year. It shows the long run and ignores single bulks and cuts. The band is the 95% interval of the line, not of single months, and is probably too narrow. The dotted part forecasts the mean of a month, with bands of 50%, 80% and 95%."],
+  ["adaptive", "Adaptive model", "var(--s7)", false, "A flexible line for the underlying weight. It follows changes that last for months and leaves out those of a few weeks. The band is the 95% interval of the line, wider where weigh-ins are few. The dotted part continues the line, so your latest weight can be above or below its start. Its bands show where the model expects the line with a probability of 50%, 80% and 95%."],
 ];
 const TERMS = [
-  ["bulk", "Bulk and cut", "Derivative: consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points. AI reading: periods read by Claude from the weekly minimums, where a bulk or a cut moves weight by at least 2 kg."],
+  ["top", "Figures at the top", "The last 12 calendar months, with the running one, against the 12 before them. The averages use the adjusted month mean. The last measurement, the highest and the lowest are single weigh-ins, at any hour."],
+  ["bulk", "Bulk and cut", "A period in which weight rises (bulk) or falls (cut), planned or not. The words do not say whether fat or muscle changed. Derivative: the months between a low and the next high, or a high and the next low, of the adjusted month mean. Single months can go the other way, and there is no minimum size, so a small period may be noise. AI reading: periods read by Claude from the weekly minimums, of at least 2 kg. The two can give different dates."],
   ["stable", "Stable", "Only in the AI reading: at least two months in which weight may swing but keeps no lasting direction."],
-  ["points", "Values on the chart", "Weight over time and the comparison of two periods write only some values, always of real points. First the main highs and lows: a swing counts when it is at least 2 kg, or 1 kg when the chart shows a small range, and the largest swings choose their place first. Then every part of the chart that is still empty gets a value, from any of the lines, so that calm periods have one too. With several lines the highs and the lows each cover the whole chart, and where lines run close together only the highest high and the lowest low have a value. A model always shows its value where the forecast starts. One body part has few sessions, so it shows all values that fit."],
+  ["points", "Values on the chart", "Only some points have a value: the main highs and lows, and others where the chart would be empty. They are always real points of a line."],
+  ["fat", "Body fat", "Share of weight that is fat, as estimated by the scale."],
+  ["muscle", "Muscle mass", "Weight without fat and bone, as estimated by the scale. It includes water and organs, so it is much more than skeletal muscle."],
+  ["sites", "Tape sites", "The names are those of the Renpho app. The exact height of each tape line, and whether the arm was relaxed, were not noted, so take care when comparing with health limits or other people."],
   ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom 1\"."],
-  ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
+  ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. It is shown only in \"Whole body\"."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
 ];
 const shown = new Set(["month_mean"]);
@@ -52,7 +56,7 @@ function tapeSetup() {
   const sites = [...PARTS.flatMap(p => p[1]), "shoulders_old"].filter(k => data.girths[k]), maps = sites.map(k => new Map(data.girths[k]));
   $("girths").replaceChildren(
     el("thead", {}, el("tr", {}, ...["Date", ...sites.map(siteName)].map(t => el("th", { scope: "col" }, t)))),
-    el("tbody", {}, ...[...days].reverse().map(d => el("tr", {}, ...[day(ms(d)), ...maps.map(m => m.has(d) ? m.get(d).toFixed(1) : "–")].map(t => el("td", {}, t))))));
+    el("tbody", {}, ...[...days].reverse().map(d => el("tr", {}, ...[day(ms(d)), ...maps.map((m, i) => !m.has(d) ? "–" : sites[i] === "shoulders" && data.girths.shoulders_old?.some(p => p[0] === d) ? `≈${m.get(d).toFixed(0)}` : m.get(d).toFixed(1))].map(t => el("td", {}, t))))));
 }
 
 function tapeDraw() {
@@ -308,11 +312,15 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
   $("help").replaceChildren(...[...MEASURES.map(m => [m[0], m[1], m[3]]), ...FITS.map(f => [f[0], f[1], f[4]]), ...TERMS]
     .map(([id, name, help]) => el("div", { id: `m-${id}`, tabindex: -1 }, el("dt", {}, name), el("dd", {}, help))));
   const c = data.scale_check;
-  $("scalenote").textContent = `Read these charts with care. In ${c.n.toLocaleString("en-GB")} weigh-ins since March 2021, body fat and muscle follow weight almost exactly (correlation ${Math.min(c.fat_corr, c.muscle_corr).toFixed(3)} or higher). `
-    + `${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. Adding the date explains part of the little that is left: the typical distance from the value expected falls from ${c.fat_error[0]} to ${c.fat_error[1]} points for body fat and from ${c.muscle_error[0]} to ${c.muscle_error[1]} kg for muscle, about what rounding to 0.1 leaves (0.029). Age is probably the reason, because the scale uses it, but age and calendar time cannot be told apart here. The charts therefore repeat the weight chart and cannot show whether a change was fat or muscle.`;
+  $("scalenote").textContent = "These are estimates by the scale, and they follow weight almost exactly. They repeat the weight chart and cannot show whether a change was fat or muscle.";
+  $("scaletext").textContent = `In ${c.n.toLocaleString("en-GB")} weigh-ins since March 2021, the correlation of both with weight is ${Math.min(c.fat_corr, c.muscle_corr).toFixed(3)} or higher. ${c.repeated_weights} weights were recorded more than once, and body fat never differed by more than ${c.fat_spread} points at the same weight. `
+    + `Two regressions on these weigh-ins are compared: one on weight and its square, and one that adds the date. With the date, the typical distance from the expected value falls from ${c.fat_error[0].toFixed(3)} to ${c.fat_error[1].toFixed(3)} points for body fat and from ${c.muscle_error[0].toFixed(3)} to ${c.muscle_error[1].toFixed(3)} kg for muscle, about what rounding to 0.1 leaves (0.029). Age is a possible reason, but anything else that changes slowly over the years would look the same.`;
   const m = data.model;
-  if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and a single month typically lies about ${m.typical_error} kg from it.`;
+  if (m?.points) $("modeltext").textContent = `The trend is ${signed(m.per_year)} kg a year (95% interval ${(m.per_year - m.per_year_ci).toFixed(1)} to ${(m.per_year + m.per_year_ci).toFixed(1)}), and the yearly wave moves weight by ${m.swing} kg from its lowest to its highest month. The model explains ${Math.round(m.r2 * 100)}% of the variation, and the trend alone ${Math.round(m.r2_trend * 100)}%. A single month typically lies about ${m.typical_error} kg from the line.`;
   $("errors").tBodies[0].replaceChildren(...data.errors.map(e => el("tr", {}, ...[e.months, e.adaptive.toFixed(1), e.simple.toFixed(1), e.same.toFixed(1), ...[e.adaptive_held, e.simple_held].map(h => h.join(" · ") || "–")].map(t => el("td", {}, String(t))))));
+  if (data.week_held?.length) $("weekheld").textContent = data.week_held.map(([a, b]) => `${a} to ${b}%`).join(", ").replace(/, ([^,]*)$/, " and $1");
+  const last2 = data.errors.at(-1);
+  if (last2?.simple_held.length) $("longheld").textContent = `At ${last2.months} months, the 95% band of the seasonal model held ${last2.simple_held[2]}% of the results. `;
   $("errordates").textContent = data.errors.length ? `${data.errors.at(-1).dates} to ${data.errors[0].dates}` : "";
   $("alldefs").onclick = () => define("all");
   new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting) $("back").hidden = true; }).observe($("weight"));
