@@ -174,8 +174,8 @@ def adaptive_model(points, start="2018-10-01", ahead=AHEAD):
     tried, and the results are averaged by how well each explains the data.
 
     "points" is [week, line, half width of its 95% interval]. "forecast" is
-    [day, line, half width for the weight of a single week]: it goes on from the
-    end of the line, so the short deviation of the latest weeks is not in it.
+    the same further on: the trend, without the short deviation of the latest
+    weeks, and the interval in which the model believes that the trend lies.
     """
     points = [p for p in points if p[0] >= start]
     if len(points) < 60:
@@ -205,10 +205,6 @@ def adaptive_model(points, start="2018-10-01", ahead=AHEAD):
         line = cross + cycle ** 2 * fade(far, length)
         v = np.linalg.solve(root, line)
         spread = own + cycle ** 2 - (v ** 2).sum(axis=0)
-        # The bands are for a weight, which also has a short deviation and noise. What the data already say about that
-        # deviation is partly in the line too, so the two do not simply add up.
-        brief = np.linalg.solve(root, short ** 2 * fade(far[:, past:], weeks))
-        spread[past:] += short ** 2 + noise ** 2 - 2 * (v[:, past:] * brief).sum(axis=0)
         fits.append((-z @ z / 2 - np.log(np.diag(root)).sum(), mean + v.T @ z, spread))
     score = np.array([f[0] for f in fits])
     weight = np.exp(score - score.max())
@@ -234,40 +230,36 @@ def past_forecasts(weeks, months, ahead=AHEAD):
     the model's line as it was on that date with its 95% interval, the adaptive
     one thinned from the end so that its last point stays.
 
-    The bands come from the past errors: see `_bands`.
+    The seasonal bands are for a month mean and come from the past errors: see
+    `_bands`. The adaptive ones are the model's own (Bayesian), for the trend.
     """
     truth = dict(months)
     days, low = np.array([np.datetime64(d) for d, _ in weeks]), np.array([v for _, v in weeks])
     after = _next_month(months[-1][0])
 
-    def outcome(kind, d):                            # the lowest weight of that week, or the mean of that month
-        if kind == "simple":
-            return truth.get(d)
-        gap = np.abs((days - np.datetime64(d)).astype(int))
-        return low[gap.argmin()] if gap.min() <= 7 else None
-
-    missed, rows = {"simple": [], "adaptive": []}, []    # missed: [day when known, months ahead, error / standard error]
-    step = {"simple": 1, "adaptive": .5}
+    missed, rows = [], []                            # missed: [day when known, months ahead, error / standard error]
     for d in [d for d, _ in months]:
         simple = simple_model([p for p in months if p[0] < d], ahead=ahead)
         adaptive = adaptive_model([p for p in weeks if p[0] < d], ahead=ahead) if simple else None
         if not adaptive:
             continue
-        said = {"simple": simple["forecast"][1:], "adaptive": adaptive["forecast"]}
-        wide = {k: _bands(f, [e for e in missed[k] if e[0] < d], step[k], k == "adaptive") for k, f in said.items()}
-        for k, f in said.items():
-            for i, (when, v, h) in enumerate(f[k == "adaptive":]):
-                real = outcome(k, when)
-                if real is not None:                 # a month is known when it is over, a week seven days later
-                    known = _next_month(when) if k == "simple" else str(np.datetime64(when) + np.timedelta64(8, "D"))
-                    missed[k].append((known, (i + 1) * step[k], abs(real - v) / (h / 1.96)))
-        rows.append({"date": d, "adaptive": {"start": adaptive["forecast"][0][0], "rows": wide["adaptive"], "line": adaptive["points"][::-4][::-1]},
-                     "simple": {"rows": wide["simple"], "line": simple["points"]}})
-    now = lambda kind, forecast: _bands(forecast, [e for e in missed[kind] if e[0] <= after], step[kind], kind == "adaptive")
+        said = simple["forecast"][1:]
+        wide = _bands(said, [e for e in missed if e[0] < d])
+        for i, (when, v, h) in enumerate(said):
+            if when in truth:                        # a month is known when it is over
+                missed.append((_next_month(when), i + 1, abs(truth[when] - v) / (h / 1.96)))
+        rows.append({"date": d, "adaptive": {"start": adaptive["forecast"][0][0], "rows": _own_bands(adaptive["forecast"]), "line": adaptive["points"][::-4][::-1]},
+                     "simple": {"rows": wide, "line": simple["points"]}})
+    now = lambda forecast: _bands(forecast, [e for e in missed if e[0] <= after])
     return {"now": now, "errors": _errors(rows, weeks, truth), "dates": rows}
 
 
-def _bands(forecast, missed, step, from_zero):
+def _own_bands(forecast):
+    """Expected value and half widths of the 95%, 80% and 50% band, as the model itself gives them."""
+    return [[v, *(round(float(h * n), 2) for n in NORMAL / NORMAL[0])] for _, v, h in forecast]
+
+
+def _bands(forecast, missed):
     """Expected weight and half widths of the 95%, 80% and 50% band.
 
     A model gives its own standard error. Here it is multiplied by how many of
@@ -279,7 +271,7 @@ def _bands(forecast, missed, step, from_zero):
     ahead, ratio = np.array([e[1] for e in missed]), np.array([e[2] for e in missed])
     k = []
     for i in range(len(forecast)):
-        at = max(step, (i if from_zero else i + 1) * step)
+        at = i + 1
         near = ratio[(ahead >= at / 1.6) & (ahead <= at * 1.6)] if len(missed) else ratio
         k.append(np.quantile(near, LEVELS) if len(near) >= 60 else NORMAL)
     k = np.array(k)
@@ -289,11 +281,19 @@ def _bands(forecast, missed, step, from_zero):
 
 
 def _errors(rows, weeks, truth):
-    """Typical error (root mean square, kg) of the past forecasts, and how often each band held the outcome."""
+    """Typical error (root mean square, kg) of the past forecasts, and how often each band held the outcome.
+
+    All errors are against measured weights. The adaptive bands are for the
+    trend, which is never measured: they are compared with the line as it is
+    estimated today, without its last four months, which can still change.
+    """
+    line = adaptive_model(weeks, ahead=1)["points"] if rows else []
+    line = [p for p in line if np.datetime64(p[0]) <= np.datetime64(weeks[-1][0]) - np.timedelta64(120, "D")]
+    line_days, trend = np.array([np.datetime64(p[0]) for p in line]), np.array([p[1] for p in line])
     days, low = np.array([np.datetime64(d) for d, _ in weeks]), np.array([v for _, v in weeks])
     out = []
     for ahead in (1, 3, 6, 12, 24):
-        adaptive, simple = [], []
+        adaptive, simple, inside = [], [], []
         for r in rows:
             month = str(np.datetime64(r["date"], "M") + np.timedelta64(ahead - 1, "M")) + "-01"
             if month in truth and len(r["simple"]["rows"]) >= ahead:
@@ -303,13 +303,15 @@ def _errors(rows, weeks, truth):
             gap = np.abs((days - day).astype(int))
             if gap.min() <= 7 and len(r["adaptive"]["rows"]) > ahead * 2:
                 real, (v, *half) = low[gap.argmin()], r["adaptive"]["rows"][ahead * 2]
-                adaptive.append((real - v, *(abs(real - v) <= h for h in half), real - low[days < np.datetime64(r["date"])][-4:].mean()))
+                if len(line) and day <= line_days[-1]:
+                    inside.append([abs(trend[np.abs((line_days - day).astype(int)).argmin()] - v) <= h for h in half[::-1]])
+                adaptive.append((real - v, real - low[days < np.datetime64(r["date"])][-4:].mean()))
         if len(adaptive) >= 12 and len(simple) >= 12:
             a, s = np.array(adaptive, float), np.array(simple, float)
             rms = lambda e: round(float(np.sqrt(np.mean(e ** 2))), 1)
             held = lambda e: [round(float(x) * 100) for x in e[:, 3:0:-1].mean(axis=0)]      # 50%, 80%, 95%
-            out.append({"months": ahead, "dates": len(a), "adaptive": rms(a[:, 0]), "simple": rms(s[:, 0]), "same": rms(a[:, 4]),
-                        "adaptive_held": held(a), "simple_held": held(s)})
+            out.append({"months": ahead, "dates": len(a), "adaptive": rms(a[:, 0]), "simple": rms(s[:, 0]), "same": rms(a[:, 1]),
+                        "adaptive_held": [round(float(x) * 100) for x in np.mean(inside, axis=0)] if len(inside) >= 12 else [], "simple_held": held(s)})
     return out
 
 
@@ -401,10 +403,10 @@ def summary(renpho, fit, girths, thickness, past=None):
     model = simple_model(_points(months, "month", "mean"))
     if model and past:
         # The running month is already in the line, so the forecast starts with the next one.
-        model["forecast"] = [[f[0], *w] for f, w in zip(model["forecast"][1:], past["now"]("simple", model["forecast"][1:]))]
+        model["forecast"] = [[f[0], *w] for f, w in zip(model["forecast"][1:], past["now"](model["forecast"][1:]))]
     adaptive = adaptive_model(_points(m.lowest(df, "weeknumber")))
-    if adaptive and past:
-        adaptive["forecast"] = [[f[0], *w] for f, w in zip(adaptive["forecast"], past["now"]("adaptive", adaptive["forecast"]))]
+    if adaptive:
+        adaptive["forecast"] = [[f[0], *w] for f, w in zip(adaptive["forecast"], _own_bands(adaptive["forecast"]))]
     return {
         "errors": (past or {}).get("errors", []),
         "last": {"date": last["datetime"].strftime("%Y-%m-%d %H:%M"),
