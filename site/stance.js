@@ -301,14 +301,10 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
   const hand = [0, 0, 0]; let hands = 0;
   for (let i = 0; i < count; i++) if (arm[i] > 250 && Math.hypot(...minus(place(i), elbow)) > 28) { hands++; place(i).forEach((v, c) => { hand[c] += v; }); }
   const lower = minus(hand.map(v => v / hands), elbow), far = Math.hypot(...lower);
-  const own = [1, -1].map(side => {
-    const list = [];
-    for (let i = 0; i < count; i++) if (arm[i] > 200 && rest[i * 3] * side > 0) {
-      const q = place(i), a = dot(minus(q, joint), upper) / long, b = dot(minus(q, elbow), lower) / far, t = step(b - (long - a), -4, 4);
-      list.push([i, (a - long) * (1 - t) + b * t]);           // cm along the arm, 0 at the elbow
-    }
-    return list;
-  });
+  const along = i => { const q = place(i), a = dot(minus(q, joint), upper) / long, b = dot(minus(q, elbow), lower) / far, t = step(b - (long - a), -4, 4); return (a - long) * (1 - t) + b * t; };           // cm along the arm, 0 at the elbow
+  const pick = least => [1, -1].map(side => { const list = []; for (let i = 0; i < count; i++) if (arm[i] > least && rest[i * 3] * side > 0) list.push([i, along(i)]); return list; });
+  const own = pick(200), whole = pick(0);
+  const line = (p, list, s) => { const t = [0, 0, 0]; let w = 0; for (const [i, a] of list) { if (Math.abs(a - s) > 4) continue; const g = Math.exp(-(((a - s) / 1.5) ** 2)); w += g; for (let c = 0; c < 3; c++) t[c] += g * p[i * 3 + c]; } return t.map(v => v / w); };      // the middle of the arm at this place
   const shape = (p, much) => {
     for (const list of own) {
       const fade = s => much * step(s, -20, -12) * step(s, 26, 16);
@@ -320,8 +316,7 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
         [move, next] = [next, move];
       }
       for (const [j] of soft) for (let c = j; c < j + 3; c++) p[c] = rest[c] + move[c];
-      const line = s => { const t = [0, 0, 0]; let w = 0; for (const [i, a] of list) { if (Math.abs(a - s) > 4) continue; const g = Math.exp(-(((a - s) / 1.5) ** 2)); w += g; for (let c = 0; c < 3; c++) t[c] += g * p[i * 3 + c]; } return t.map(v => v / w); };
-      const middle = Array.from({ length: 55 }, (_, k) => line(k - 27));
+      const middle = Array.from({ length: 55 }, (_, k) => line(p, list, k - 27));
       for (const [i, s] of list) {
         const by = much * (FULLER * bell(s, -5, 7, 5) - SLIMMER * bell(s, 8, 5, 7));
         if (Math.abs(by) < 1e-4) continue;
@@ -330,6 +325,14 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
       }
     }
   };
+  /* Lay the arms of p along the middle of the arms of another body. They keep their own thickness, and the shoulders their place. */
+  const follow = (p, like) => own.forEach((list, k) => {
+    const TOP = -18, END = 24, off = Array.from({ length: END - TOP + 1 }, (_, n) => { const a = line(p, list, n + TOP), b = line(like, list, n + TOP); return b.map((v, c) => v - a[c]); });
+    for (const [i, s] of whole[k]) {
+      const h = Math.max(0, Math.min(END - TOP - .001, s - TOP)), n = Math.floor(h), much = arm[i] / 255 * step(s, 2 - long, 14 - long);
+      for (let c = 0; c < 3; c++) p[i * 3 + c] += much * (off[n][c] + (off[n + 1][c] - off[n][c]) * (h - n));
+    }
+  });
   /* The arm opens at the shoulder, but the forearm still hangs: it turns back at the elbow. by: left and right, in radians. */
   const hang = (p, by) => own.forEach((list, k) => {
     const mid = list.filter(([, s]) => Math.abs(s) < 2), x = mid.reduce((t, [i]) => t + p[i * 3], 0) / mid.length, y = mid.reduce((t, [i]) => t + p[i * 3 + 1], 0) / mid.length;
@@ -338,7 +341,7 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
       if (turn) { p[i * 3] = x + u * b - v * a; p[i * 3 + 1] = y + u * a + v * b; }
     }
   });
-  return { shape, hang };
+  return { shape, follow, hang };
 }
 
 /* The side of a muscular chest runs down in one line from the armpit to the waist: no point sticks out beside the elbow. */
