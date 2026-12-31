@@ -8,8 +8,9 @@ import numpy as np
 import pandas as pd
 
 HEIGHT = 172
-HEAVY = dict(neck=35.5, shoulders=111, chest=106, waist=87.5, abdomen=98, high_hip=106.5, hips=112, arm=33, thigh=65, calf=40.5)   # at 87.5 kg
-POWER = dict(neck=.4, shoulders=.35, chest=.62, waist=.95, abdomen=.95, high_hip=.75, hips=.65, arm=.75, thigh=.7, calf=.4)
+HEAVY = dict(neck=35.5, shoulders=111, chest=107, waist=89, abdomen=100, high_hip=108, hips=112.5, arm=34, thigh=65, calf=40.5)   # at 87.5 kg
+# How the tape follows the weight at the same height: Heymsfield 2008 (PMC2569934), women; the sites it does not have are placed between.
+POWER = dict(neck=.35, shoulders=.3, chest=.5, waist=.64, abdomen=.64, high_hip=.55, hips=.49, arm=.62, thigh=.54, calf=.33)
 FOLDS = dict(abdomen=3.6, arm=2.7, thigh=4.0)
 SESSIONS = {"2021-03-18": 77.1, "2022-11-19": 78.7, "2022-12-18": 81.0, "2023-03-09": 85.7, "2023-10-01": 75.75, "2026-12-28": 87.5}
 
