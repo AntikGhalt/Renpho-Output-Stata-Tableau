@@ -153,7 +153,7 @@ def test_adaptive_model_follows_a_turn_and_widens_over_gaps():
     fit = build.adaptive_model(points)
     at = {p[0]: p for p in fit["points"]}
     end = at[points[-1][0]]
-    assert end[1] < y.max() - 1.5 and fit["forecast"][0][:2] == end[:2]        # the forecast goes on from the line
+    assert end[1] < y.max() - 1.5 and fit["forecast"][0] == end        # the forecast goes on from the line
     assert at[days[90].strftime("%Y-%m-%d")][2] > 1.2 * at[days[40].strftime("%Y-%m-%d")][2]
     wide = [p[2] for p in fit["forecast"]]
     assert wide[-1] > wide[6] > wide[0] and len(wide) == 49
@@ -182,11 +182,12 @@ def test_past_forecasts_use_only_earlier_weights():
 
 def test_forecast_bands_follow_the_past_errors():
     forecast = [["2027-01-01", 80.0, 1.96], ["2027-02-01", 80.0, 1.96]]      # standard error 1
-    few = build._bands(forecast, [("2026-01-01", 1, 9.0)] * 10, 1, False)
+    few = build._bands(forecast, [("2026-01-01", 1, 9.0)] * 10)
     assert few[0] == [80.0, 1.96, 1.28, .67]         # too few errors: the model's own band
     errors = [("2026-01-01", a, r) for a in (1, 2) for r in np.linspace(0, 4, 101)]
-    v, w95, w80, w50 = build._bands(forecast, errors, 1, False)[1]
+    v, w95, w80, w50 = build._bands(forecast, errors)[1]
     assert (w95, w80, w50) == (3.8, 3.2, 2.0)        # the percentiles of the errors
+    assert build._own_bands(forecast)[0] == [80.0, 1.96, 1.28, .67]
 
 
 def test_sex_and_height_come_from_the_profile_or_the_scale():
