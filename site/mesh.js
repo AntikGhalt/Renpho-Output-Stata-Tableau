@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance } from "./stance.js";
+import { makeStance, closeLegs } from "./stance.js";
 export const HEIGHT = 178;
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -148,6 +148,21 @@ export async function loadBody() {
       w[n] = Math.max(-6, Math.min(9, side * (goal[n] - none) / gain));
       put(n, w[n]);
     }
+    if (how) {                                      // closing the legs changes the thigh a little: take that off first
+      const open = p.slice(), thighs = names.filter(n => n.startsWith("thigh"));
+      for (let round = 0; ; round++) {
+        p.set(open);
+        if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the thighs
+        closeLegs(p, arm);
+        const off = thighs.map(n => [n, goal[n] - around(p, n)]);
+        if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
+        for (const [n, d] of off) {
+          const before = around(open, n), side = Math.sign(d);
+          add(open, n, side); const gain = around(open, n) - before; add(open, n, side, -1);
+          add(open, n, Math.max(-1, Math.min(1, side * d / gain)));
+        }
+      }
+    }
     return p;
   }
 
@@ -249,6 +264,7 @@ void main() {
     g *= mix(1., .35, shorts);
     g = vec3(g.x * view.x + g.z * view.y, g.y, g.z * view.x - g.x * view.y); g -= dot(g, n) * n;
     float size = length(g); n = normalize(n - g * min(1., 1.1 / max(size, .001)));
+    if (seat > 0.) n = normalize(vec3(n.x, n.y * (1. - .45 * seat * shorts), n.z));     // cloth softens the shade under the seat
     key = dot(n, normalize(vec3(-.55, .6, .6)));
     open *= clamp(1. + .35 * here, .7, 1.1);
     float trunk_ = step(K.x, .5);                 // shade under the hanging belly and under the seat
@@ -256,9 +272,9 @@ void main() {
     open *= 1. - trunk_ * min(.5, .45 * roll) * line(R.y - 96.4, 2.) * smoothstep(-6., 3., R.z);
     open *= 1. - trunk_ * min(.3, .22 * roll) * (line(R.y - 107.2 - .014 * a_ * a_ - .25 * sin(R.x * .45 + 1.), .55) * smoothstep(.8, 2.2, a_) * smoothstep(13., 3., a_) * smoothstep(0., 5., R.z) + .6 * line(R.y - 109.6 - .4 * min(R.z + 2., 0.), .6) * smoothstep(10., 14., a_) * smoothstep(5., 0., R.z));
     open = mix(open, max(open, .82), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
-    float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.))) - 2.2 * seat;       // the fold under the seat rises outwards
-    open *= 1. - trunk_ * min(.5, .02 + .3 * roll + .42 * seat) * line(R.y - under_, .9 + .5 * seat) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
-    open *= 1. - seat * .6 * trunk_ * line(R.x, 1.3) * smoothstep(82., 86., R.y) * smoothstep(100., 95., R.y) * smoothstep(0., -4., R.z);   // between its two halves
+    float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.))) - 1.5 * seat;       // the fold under the seat rises outwards
+    open *= 1. - trunk_ * min(.5, .02 + .3 * roll + .06 * seat) * line(R.y - under_, .9 + 1.2 * seat) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
+    open *= 1. - seat * .22 * trunk_ * line(R.x, 1.2) * smoothstep(82., 86., R.y) * smoothstep(100., 95., R.y) * smoothstep(0., -4., R.z);   // between its two halves
   }
   open = mix(open, max(open, .55), smoothstep(150., 155., R.y));
   float x = abs(R.x);

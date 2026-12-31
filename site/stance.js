@@ -20,8 +20,8 @@ function curve(points) {
     return v0 * (1 + 2 * t) * u * u + slope[i] * h * t * u * u + v1 * t * t * (3 - 2 * t) - slope[i + 1] * h * t * t * u;
   };
 }
-const SPINE = curve([[60, 0], [86, .3], [106, -.7], [126, -.6], [146, -.3], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
-const SHORT = .06, CLOSE = .4, BEND = .3;   // fingers: share of the spread taken away, and bend in radians
+const SPINE = curve([[60, 0], [86, .3], [106, -.6], [126, -.2], [146, -.2], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
+const LOW = 5.5, SHORT = .06, CLOSE = .75, BEND = .3;   // fingers: share of the spread taken away, and bend in radians
 const WIDTH = curve([[74, .98], [86, .97], [95, .94], [102, .965], [112, .99], [122, 1]]);      // share of the width that stays
 
 /* The model's fingers are stretched and spread. This closes them and bends them a little, as a change of each point. */
@@ -38,16 +38,24 @@ function relaxed(rest, arm, elbow) {
   for (const q of fingers) { const a = dot(q, u) - mean[0], b = dot(q, v) - mean[1]; uu += a * a; uv += a * b; vv += b * b; }
   const turn = Math.atan2(2 * uv, uu - vv) / 2, across = u.map((c, k) => c * Math.cos(turn) + v[k] * Math.sin(turn)), palm = cross(f, across), middle = mean[0] * Math.cos(turn) + mean[1] * Math.sin(turn);
   const root = long - 19, fan = q => Math.atan2(dot(q, across) - middle, dot(q, f) - root);
-  // Four fingers: cut the fan at its three widest gaps.
+  // Four fingers: cut the fan at its three widest gaps, and draw the axis of each.
   const fans = fingers.map(fan).sort((a, b) => a - b), gaps = fans.slice(1).map((a, i) => [a - fans[i], (a + fans[i]) / 2]).sort((a, b) => b[0] - a[0]).slice(0, 3).map(g => g[1]).sort((a, b) => a - b);
-  const heart = [0, 1, 2, 3].map(k => { const own = fans.filter(a => gaps.filter(g => a > g).length === k); return own.reduce((t, a) => t + a, 0) / own.length; });
+  const axes = [0, 1, 2, 3].map(k => {
+    const own = fingers.filter(q => gaps.filter(g => fan(q) > g).length === k), n = own.length, s0 = own.reduce((t, q) => t + dot(q, f), 0) / n, w0 = own.reduce((t, q) => t + dot(q, across), 0) / n;
+    let sw = 0, ss = 0; for (const q of own) { const d = dot(q, f) - s0; sw += d * (dot(q, across) - w0); ss += d * d; }
+    const slope = sw / ss, tip = Math.max(...own.map(q => dot(q, f)));
+    return { slope, at: s => w0 + slope * (s - s0), knuckle: tip - 7.6 * (tip - long + 17) / 17 };
+  });
+  const straight = (axes[1].slope + axes[2].slope) / 2;
   for (const [i, q] of points) {
-    const s = dot(q, f), past = s - (long - 9.5);
-    if (past <= 0) continue;
-    const a = fan(q), k = gaps.filter(g => a > g).length, close = -CLOSE * heart[k] * step(past, 0, 3), w = dot(q, across) - middle, l = s - root;
-    const l1 = l * Math.cos(close) - w * Math.sin(close), w1 = l * Math.sin(close) + w * Math.cos(close);
-    const from = long - 9.5 - root, more = l1 - from, bend = BEND * step(past, 0, 9), l2 = from + more * Math.cos(bend), drop = more * Math.sin(bend);
-    for (let c = 0; c < 3; c++) out[i * 3 + c] = (f[c] * (l2 - l) + across[c] * (w1 - w) + palm[c] * drop) * (c || rest[i * 3] > 0 ? 1 : -1);
+    const s = dot(q, f), w = dot(q, across);
+    if (s < long - 11) continue;
+    const { slope, at, knuckle } = axes.reduce((a, b) => Math.abs(w - b.at(s)) < Math.abs(w - a.at(s)) ? b : a);
+    if (Math.abs(w - at(s)) > 1.6) continue;         // the thumb
+    const by = (Math.atan(straight) - Math.atan(slope)) * CLOSE * step(s, knuckle - .8, knuckle + .8), l = s - knuckle, v = w - at(knuckle);
+    const l1 = l * Math.cos(by) - v * Math.sin(by), v1 = l * Math.sin(by) + v * Math.cos(by);
+    const bend = BEND * step(l1, 0, 9), l2 = l1 * Math.cos(bend), drop = l1 > 0 ? l1 * Math.sin(bend) : 0;
+    for (let c = 0; c < 3; c++) out[i * 3 + c] = (f[c] * (l2 - l) + across[c] * (v1 - v) + palm[c] * drop) * (c || rest[i * 3] > 0 ? 1 : -1);
   }
   return out;
 }
@@ -78,16 +86,42 @@ export function makeStance(rest, arm, joint, elbow) {
       p[j] *= 1 + (WIDTH(y) - 1) * trunk;
       p[j + 2] += trunk * SPINE(y) + a * SPINE(joint[1]);
       p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * 2.5 * bell(y, 88, 12, 9);
-      const far = ((ax - 7.2) / (ax < 7.2 ? 7.4 : 9.5)) ** 2 + ((y - 86.5) / (y < 86.5 ? 11.5 : 13)) ** 2;       // each half of the seat is a ball
-      p[j + 2] -= trunk * back * seat * 5.4 * Math.max(0, 1 - far) ** 1.05;
+      const far = ((ax - 7.2) / (ax < 7.2 ? 10 : 10)) ** 2 + ((y - 86.5) / (y < 86.5 ? 15 : 13)) ** 2;       // each half of the seat is a ball
+      p[j + 2] -= trunk * back * seat * 4.7 * Math.max(0, 1 - far) ** 1.4;
       p[j] += side * trunk * seat * 1.1 * bell(y, 86, 7, 8) * step(ax, 8, 15);        // and the hips curve out beside it
-      p[j + 2] += trunk * middle * (front * 1.3 * bell(y, 124, 9, 9) - back * 1.5 * bell(y, 126, 9, 12));   // a deeper rib cage
+      p[j + 2] += trunk * middle * (front * 1.3 * bell(y, 124, 9, 9) - back * 1.3 * bell(y, 116, 8, 13));   // a deeper rib cage
       p[j + 1] -= 1.1 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
+      const full = .13 * trunk * bell(y, 60, 14, 13);                           // fuller down to the middle of the thigh
+      p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * full; p[j + 2] += z * full;
       // The legs come together: moved across, not turned, so that the feet stay flat.
       const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .155 * step(ax, 0, 3);
       if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .4 * step(ax, 11, 3) * bell(y, 78, 14, 7));
+      // The seat and the fork are lower than in the model: what lies between waistband and knee moves down.
+      p[j + 1] -= trunk * LOW * bell(y, 85, 11, 5.5);
     }
     return p;
   };
+}
+
+/* After the tape: relaxed thighs touch, from the fork down to about their middle. Each leg moves as a whole at
+   each height, so its girth stays. */
+export function closeLegs(p, arm) {
+  const FROM = 58, SIZE = 28, n = arm.length;
+  const inner = () => {                             // how far the inside of the legs is from the middle, per cm of height
+    const near = new Float32Array(SIZE).fill(99);
+    for (let i = 0; i < n; i++) { const b = Math.floor(p[i * 3 + 1]) - FROM; if (arm[i] < 20) for (let k = Math.max(0, b - 1); k <= Math.min(SIZE - 1, b + 1); k++) near[k] = Math.min(near[k], Math.abs(p[i * 3])); }
+    return near;
+  };
+  const each = f => { for (let i = 0; i < n; i++) { const j = i * 3; if (arm[i] <= 20 && p[j + 1] < 86) p[j] -= Math.sign(p[j]) * f(p[j + 1], Math.abs(p[j])); } };
+  let near = inner(), gap = 0;                      // one move for all of the upper thigh keeps its outline smooth
+  for (let y = 66; y < 76; y++) gap += Math.max(0, near[y - FROM] + .4) / 10;      // a little into each other, as soft thighs press together
+  each((y, ax) => gap * step(y, 86, 77) * (.45 + .55 * step(y, 35, 62)) * step(ax, 0, .5));
+  near = inner();                                   // what is still open under the fork is filled from the inside
+  each((y, ax) => {
+    const h = y - .5 - FROM, b = Math.floor(h);
+    if (b < 0 || b > SIZE - 2) return 0;
+    const open = Math.max(0, near[b] + (near[b + 1] - near[b]) * (h - b) + .35);
+    return Math.min(open, 2) * step(ax, 6, 1) * step(y, 64, 70) * step(ax, 0, .3);
+  });
 }
