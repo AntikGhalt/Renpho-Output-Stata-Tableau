@@ -8,7 +8,7 @@ import { makeFull, room } from "./full.js";
 const MEASURES = [
   ["month_max", "Month maximum", 1, "Highest of all weights recorded in the month. Before 17 March 2021 only the lowest weight of each day is known, so earlier values are a little lower than they would be today."],
   ["month_mean", "Month mean (adj.)", 3, "Average of the weekly minimums of the month. Each week counts once, with its lowest morning weight, so extra or evening weigh-ins do not raise it. The adjustment (adj.) is not complete: a week with many weigh-ins comes out lower, by about 0.3 kg with two mornings and 0.5 kg with five. Derivative periods and yearly averages use this measure."],
-  ["month_min", "Month minimum", 2, "Lowest of all weights recorded in the month."],
+  ["month_min", "Month minimum", 2, "Lowest of all weights recorded in the month, at any hour, so it can be low because of water lost in sport."],
   ["day_min", "Day minimum", 6, "Lowest morning weight of the day, or of any hour if there is no morning weight."],
   ["week_min", "Week minimum", 5, "Lowest morning weight of the week, from Monday to Sunday, or of any hour if there is no morning weight."],
   ["eight_weeks", "8-week mean", 9, "Average of the weekly minimums in consecutive blocks of eight weeks, drawn in the middle of the block."],
@@ -34,7 +34,7 @@ const TERMS = [
   ["points", "Values on the chart", "Only some points have a value: the main highs and lows, and others where the chart would be empty. They are always real points of a line."],
   ["fat", "Body fat", "Share of weight that is fat, as estimated by the scale."],
   ["muscle", "Muscle mass", "Weight without fat and bone, as estimated by the scale. It includes water and organs, so it is much more than skeletal muscle."],
-  ["sites", "Tape sites", "The lines in \"Whole body\" show where the tape goes. Shoulders: all around, over the upper arms. Chest: at the nipples. Waist: at the navel or just above it. Abdomen: between the navel and the hips, on the lower belly. High hip: see below. Hips: at the widest part of the buttocks. Arm: halfway down the upper arm, neither fully relaxed nor flexed. Thigh: high on the thigh. Calf: at its widest. The places are approximate, and other guides may put the waist elsewhere."],
+  ["sites", "Tape sites", "The lines in \"Whole body\" show where the tape goes. Shoulders: all around, over the upper arms. Chest: at the nipples. Waist: about two centimetres above the navel, under the ribs. Abdomen: at the largest point of the belly below the navel. High hip: see below. Hips: at the widest part of the buttocks. Arm: halfway down the upper arm, neither fully relaxed nor flexed. Thigh: high on the thigh. Calf: at its widest. The places are approximate, and other guides may put the waist elsewhere."],
   ["high_hip", "High hip", "Tape line just under the abdomen and above the widest part of the buttocks, about where the waistband of the shorts is. The Renpho app calls it \"Custom 1\"."],
   ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. It is shown only in \"Whole body\"."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
