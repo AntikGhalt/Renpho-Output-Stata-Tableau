@@ -1,5 +1,5 @@
 /* Two periods of equal length, lined up on the same calendar months. */
-import { $, el, ms, kg, kg1, signed, month, fmt, monthIndex, monthStart, lineChart, toggle, facts } from "./lib.js";
+import { $, el, ms, kg1, signed, month, fmt, monthIndex, monthStart, lineChart, toggle, facts } from "./lib.js";
 import { room } from "./full.js";
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => fmt(Date.UTC(2020, i, 1), { month: "long" }));
@@ -52,13 +52,13 @@ export function makeCompare(data) {
     const [a, b] = lines.map(avg);
     $("cmpmeasure").textContent = weekly ? "Weekly minimum" : "Month mean (adj.)";
     $("cmpfacts").replaceChildren(...(both.length ? facts([
-      [`Average, ${lines[0].name}`, `${kg(a)} kg`], [`Average, ${lines[1].name}`, `${kg(b)} kg`],
-      ["Difference", `${signed(a - b)} kg (${signed((a - b) / b * 100, 1)}%)`], ["Months with data in both", `${both.length} of ${now.length}`]])
+      [`Average, ${lines[0].name}`, `${kg1(a)} kg`], [`Average, ${lines[1].name}`, `${kg1(b)} kg`],
+      ["Difference", `${signed(a - b, 1)} kg (${signed((a - b) / b * 100, 1)}%)`], ["Months with data in both", `${both.length} of ${now.length}`]])
       : [el("p", { class: "sub" }, "These periods have no month with data in both.")]));
     $("cmpkey").replaceChildren(...lines.map(l => el("span", { class: "item" }, el("span", { class: "key", style: `--c:${l.color}` }), l.name)));
     const label = n => fmt(monthStart(now.start + n + 24000), { month: "short" });
     const unit = n => weekly ? (monthStart(now.start + n + 24000) - monthStart(now.start + 24000)) / week : n;   // where month n starts
-    lineChart($("years"), lines, { height: room($("years"), 260), value: kg1, dots: weekly, exact: true, label: "Weight in two periods",
+    lineChart($("years"), lines, { height: room($("years"), 260), value: kg1, main: true, dots: weekly, exact: true, label: "Weight in two periods",
       when: n => weekly ? `Week from ${fmt(monthStart(now.start + 24000) + n * week, { day: "numeric", month: "short" })}` : label(n),
       domain: [0, weekly ? Math.floor(unit(now.length)) : now.length - 1],
       axis: f => { for (let n = 0; n < now.length; n += f.W < 520 && now.length > 6 ? 2 : 1) f.svg.append(f.tick(unit(n), label(n))); } });
