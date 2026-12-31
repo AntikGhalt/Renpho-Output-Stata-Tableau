@@ -6,9 +6,9 @@ const squeeze = (s, most) => most * Math.tanh(s / most);   // less and less, so 
 // Sizes here are of a body 178 cm tall: others are scaled to it first.
 // A fold on a limb of girth ref looks neutral at mid and soft at most. core is the neutral girth without the fat.
 export const FOLDS = {
-  arm_fold: { at: [-1, 60], sites: ["arm_left", "arm_right"], part: "arm", ref: 36, mid: 1.1, most: 3, core: 30 },
-  abdomen_fold: { at: [-1, 80], sites: ["abdomen"], part: "belly", ref: 90, mid: 1.82, most: 5.5, core: 100 },
-  thigh_fold: { at: [1, 122], sites: ["thigh_left", "thigh_right"], part: "thigh", ref: 60, mid: 1.73, most: 5, core: 50 },
+  arm_fold: { at: 60, sites: ["arm_left", "arm_right"], part: "arm", ref: 36, mid: 1.1, most: 3, core: 30 },
+  abdomen_fold: { at: 72, sites: ["abdomen"], part: "belly", ref: 90, mid: 1.82, most: 5.5, core: 100 },
+  thigh_fold: { at: 92, sites: ["thigh_left", "thigh_right"], part: "thigh", ref: 60, mid: 1.73, most: 5, core: 50 },
 };
 
 /* Women carry more fat under the skin at the same look, so their neutral folds are thicker: 16 mm on the arm and 23 on the

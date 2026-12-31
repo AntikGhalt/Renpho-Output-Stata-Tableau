@@ -112,6 +112,33 @@ export async function loadBody(sex = "male") {
   const ring = (p, name, pose) => tapeLoop((head.rings[name + "_" + pose] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
   const around = (p, name, pose) => length(ring(p, name, pose));
 
+  /* Where a fold is pinched, as a place in a triangle of the model, on the left (1) or right (-1) of the body: 2 cm beside the
+     navel, the back of the arm halfway down, the front of the thigh halfway between groin and kneecap. */
+  const marks = {}, pinched = (name, side) => {
+    if (name === "arm_fold") {                      // the arm tape is halfway down
+      const edges = head.rings[side > 0 ? "arm_left" : "arm_right"], back = ([a, b, t]) => rest[a * 3 + 2] * (1 - t) + rest[b * 3 + 2] * t, [a, b, t] = edges.reduce((m, e) => back(e) < back(m) ? e : m);
+      for (let i = 0; i < solid.length; i += 3) { const v = solid.slice(i, i + 3); if (v.includes(a) && v.includes(b)) return { v, w: v.map(q => q === a ? 1 - t : q === b ? t : 0) }; }
+    }
+    let y = 107.6, x = 2.7;
+    if (name === "thigh_fold") {
+      y = 72; let low = 99, high = 0;
+      for (let i = 0; i < count; i++) if (arm[i] < 20 && Math.abs(guide[i * 3 + 1] - y) < 2) { const q = Math.abs(guide[i * 3]); low = Math.min(low, q); high = Math.max(high, q); }
+      x = (low + high) / 2;
+    }
+    let best = null, front = -99; x *= side;
+    for (let i = 0; i < solid.length; i += 3) {
+      const v = solid.slice(i, i + 3), [a, b, c] = v.map(q => guide.subarray(q * 3, q * 3 + 3)), area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (Math.abs(area) < 1e-6 || arm[v[0]] > 20) continue;
+      const t = ((x - a[0]) * (c[1] - a[1]) - (y - a[1]) * (c[0] - a[0])) / area, u = ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / area, z = a[2] * (1 - t - u) + b[2] * t + c[2] * u;
+      if (t >= -1e-6 && u >= -1e-6 && t + u <= 1 + 1e-6 && z > front) { front = z; best = { v, w: [1 - t - u, t, u] }; }
+    }
+    return best;
+  };
+  const mark = (p, name, side) => {                 // its place now, and the direction it faces
+    const { v, w } = marks[name + side] ??= pinched(name, side), [a, b, c] = v.map(q => p.subarray(q * 3, q * 3 + 3)), [d, e] = [b, c].map(q => q.map((k, i) => k - a[i]));
+    return { at: [0, 1, 2].map(i => a[i] * w[0] + b[i] * w[1] + c[i] * w[2]), face: [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]] };
+  };
+
   /* Reshape the model until each site has the wanted circumference in cm. */
   function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0 } = {}) {
     const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
@@ -206,7 +233,7 @@ export async function loadBody(sex = "male") {
     for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     return n;
   }
-  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, nipple: head.nipple, joint, ring, around, fit, normals };
+  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, nipple: head.nipple, joint, ring, around, mark, fit, normals };
 }
 
 const VERTEX = `

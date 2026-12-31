@@ -4,13 +4,17 @@ import { loadBody, makeRenderer, HEIGHT } from "./mesh.js";
 import { FOLDS, bodyForm } from "./form.js";
 import { room, beside, icon, short } from "./full.js";
 
-// site: [label side, label height in cm from the top]
+// site: label height in cm from the top, near its tape line.
 const SITES = {
-  neck: [-1, 24], shoulders: [1, 30], chest: [1, 60], arm_right: [-1, 47], arm_left: [1, 45], waist: [-1, 68], abdomen: [1, 79],
-  high_hip: [1, 90], hips: [-1, 92], thigh_right: [-1, 108], thigh_left: [1, 108], calf_right: [-1, 140], calf_left: [1, 140],
+  neck: 24, shoulders: 30, chest: 54, arm_right: 46, arm_left: 46, waist: 66, abdomen: 77,
+  high_hip: 83, hips: 90, thigh_right: 105, thigh_left: 105, calf_right: 140, calf_left: 140,
 };
-const BEHIND = { arm_left: 47, arm_right: 45 };
 const SHAPED = Object.keys(SITES);
+// The labels beside the body, from top to bottom, seen from the front. From behind, left and right change places.
+const LABELS = {
+  "-1": ["neck", "arm_right", "chest", "waist", "abdomen", "high_hip", "hips", "thigh_right", "calf_right"],
+  1: ["shoulders", "arm_left", "arm_fold", "abdomen_fold", "thigh_fold", "thigh_left", "calf_left"],
+};
 const FOLDED = Object.keys(FOLDS);
 const isFold = name => name in FOLDS;
 // How each girth follows body weight: girth grows as weight to this power (Heymsfield 2008); 0.5 where not studied.
@@ -288,7 +292,7 @@ export function makeBody(data, weightNear) {
   function places(list, back, { H, k }) {
     const at = {};
     for (const side of [-1, 1]) {
-      const mine = list.filter(n => sideOf(n, back) === side).map(n => [n, 8 + (back ? BEHIND[n] ?? spot(n)[1] : spot(n)[1]) * k]).sort((a, b) => a[1] - b[1]);
+      const mine = LABELS[side].map(n => back ? mirror(n) : n).filter(n => list.includes(n)).map(n => [n, 8 + spot(n) * k]);
       const gap = i => isFold(mine[i][0]) ? 42 : 30;   // a thickness label has one line more
       // Labels that would touch share the shift up and down, so that all stay as close to their site as they can.
       const groups = []; let sum = 0;
@@ -308,15 +312,9 @@ export function makeBody(data, weightNear) {
     return at;
   }
   // Seen from behind, the person's left is on the left.
-  const sideOf = (n, back) => spot(n)[0] * (back && /_(left|right)$/.test(n) ? -1 : 1);
+  const mirror = n => n.endsWith("_left") ? n.replace("left", "right") : n.replace("right", "left");
+  const sideOf = (n, back) => LABELS[1].includes(back ? mirror(n) : n) ? 1 : -1;
   const spot = n => FOLDS[n]?.at ?? SITES[n];
-  /* Where a fold is pinched: beside the navel, back of the arm, front of the thigh, on the limb next to the label. */
-  function pinch(name, loops, side, back) {
-    const loop = loops[name === "abdomen_fold" ? "abdomen" : `${name.split("_")[0]}_${side < 0 === back ? "left" : "right"}`];
-    if (name === "abdomen_fold") return loop.filter(q => q[2] > 0).reduce((a, b) => Math.abs(b[0] + 3) < Math.abs(a[0] + 3) ? b : a);
-    const way = name === "arm_fold" ? -1 : 1;
-    return loop.reduce((a, b) => (b[2] - a[2]) * way > 0 ? b : a);
-  }
 
   const pen = document.createElement("canvas").getContext("2d"), widths = new Map();
   function wide(text, weight) {                     // of a label, in px
@@ -344,10 +342,11 @@ export function makeBody(data, weightNear) {
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
         s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, fill: "transparent" }));
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
-      if (thick && drawn && !(back && name !== "arm_fold")) {   // belly and thigh folds are on the front
-        const [px, py] = project(pinch(name, loops, side, back), size, views[0]);
-        g.append(s("path", { d: `M${start},${y + 6}L${px},${py}`, ...line, fill: "none" }),
-          s("circle", { cx: px, cy: py, r: 3.5, fill: "var(--s1)", stroke: "var(--surface)", "stroke-width": 1.5 }));
+      if (thick && drawn) {                         // where the fold is measured, on the limb next to the label
+        const { at, face } = body.mark(drawn, name, Math.cos(turn) - .5 * Math.sin(turn) > 0 ? 1 : -1), [px, py] = project(at, size, views[0]);
+        const hidden = face[2] * Math.cos(turn) - face[0] * Math.sin(turn) < -.5 * Math.hypot(...face), ink = `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--ink2))`;       // on the other side of the body: an empty point
+        g.append(s("path", { d: `M${start},${y + 6}L${px},${py}`, ...line, fill: "none", ...(hidden ? { "stroke-dasharray": "3 3" } : {}) }),
+          s("circle", { cx: px, cy: py, r: 3.5, fill: hidden ? "var(--surface)" : ink, stroke: hidden ? ink : "var(--surface)", "stroke-width": 1.5 }));
       }
       if (loops[name]) {
         const seen = loops[name].map(q => project(q, size, views[side > 0 && views[1] && !name.startsWith("arm") ? 1 : 0])), end = seen.reduce((a, b) => (b[0] - a[0]) * side > 0 ? b : a);
