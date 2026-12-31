@@ -22,24 +22,56 @@ def stata():
     return pd.read_csv(HERE / "stata_2026-05-28_months.csv", parse_dates=["month"])
 
 
-def test_months_match_stata(then, stata):
-    ours = m.monthly(then)
+def stata_weeks(df):
+    """The weeks of the old Stata code: from the weekday of 1 January, with Sundays in the week before."""
+    week = ((df["date"].dt.dayofyear - 1) // 7 + 1).clip(upper=52)
+    number = (df["date"].dt.year * 100 + week).rank(method="dense").astype(int)
+    return df.assign(weeknumber=number - (df["date"].dt.dayofweek == 6).astype(int))
+
+
+def test_months_match_stata_with_its_weeks(then, stata):
+    ours = m.monthly(stata_weeks(then))
     assert list(ours["month"]) == list(stata["month"])
     for col in ("mean", "min", "max"):
         assert np.allclose(ours[col], stata[col], atol=0.001), col
 
 
-def test_bulk_cut_matches_stata(then, stata):
-    ours = m.bulk_cut(m.monthly(then))
-    ref = stata.groupby("period").first()
-    assert np.allclose(ours["change"], ref["change"], atol=0.001)
-    assert list(ours["months"]) == list(ref["months"])
+def test_weeks_run_from_monday_to_sunday(then):
+    weeks = then.groupby("weeknumber")["date"].agg(["min", "max"])
+    assert ((weeks["max"] - weeks["min"]).dt.days <= 6).all()
+    assert (weeks["min"].dt.to_period("W-SUN") == weeks["max"].dt.to_period("W-SUN")).all()
+    assert (weeks["min"].iloc[1:].to_numpy() > weeks["max"].iloc[:-1].to_numpy()).all()
 
 
-def test_year_windows_match_tableau(then):
-    now, before = m.year_windows(m.monthly(then), then)
-    assert (round(now["mean"].mean(), 2), now["max"].max(), now["min"].min()) == (83.51, 85.65, 81.70)
-    assert round(before["mean"].mean(), 2) == 82.49
+def months_of(values, start="2020-01-01"):
+    return pd.DataFrame({"month": pd.date_range(start, periods=len(values), freq="MS"), "mean": np.array(values, float)})
+
+
+def test_bulk_and_cut_take_direction_and_size_from_the_same_month(then):
+    out = m.bulk_cut(months_of([84, 86, 88, 90, 80, 81, 82, 83, 82, 81, 80.5, 79]))
+    assert list(out["change"]) == [6, -10, 3, -4] and list(out["months"]) == [4, 1, 3, 4]
+    # With Stata's weeks, June to September 2025 rises inside but ends lower than May: a fall, joined to the next one.
+    out = m.bulk_cut(m.monthly(stata_weeks(then))).set_index("end")["change"]
+    assert round(out[pd.Timestamp("2026-02-01")], 2) == -1.5 and pd.Timestamp("2025-05-01") in out
+    months = m.monthly(then)
+    out = m.bulk_cut(months)
+    level = months.set_index("month")["mean"]
+    assert np.allclose(out["change"].iloc[1:], np.diff(level[out["end"]]))
+    assert (np.sign(out["change"]).diff().iloc[1:] != 0).all() and out["months"].sum() == len(months)
+
+
+def test_last_year_is_twelve_months_against_twelve():
+    now, before = m.year_windows(months_of(range(30)))
+    assert list(now["mean"]) == list(range(18, 30)) and list(before["mean"]) == list(range(6, 18))
+    now, before = m.year_windows(months_of(range(30)).drop(index=[10, 20]))      # months without data stay missing
+    assert (len(now), len(before)) == (11, 11)
+
+
+def test_block_means_are_dated_in_the_middle():
+    assert list(m.seasonal(months_of([1, 2, 3, 4]))["date"].astype(str)) == ["2020-02-14", "2020-04-15"]
+    days = pd.date_range("2024-01-01", periods=112)
+    out = m.eight_weeks(m._weeks(pd.DataFrame({"date": days, "weight_kg": np.arange(112.), "morning": True})))
+    assert list(out["date"].astype(str)) == ["2024-01-25", "2024-03-21"]
 
 
 def test_reading_joins_up_and_follows_its_own_rules():
@@ -182,11 +214,15 @@ def test_past_forecasts_use_only_earlier_weights():
 
 def test_forecast_bands_follow_the_past_errors():
     forecast = [["2027-01-01", 80.0, 1.96], ["2027-02-01", 80.0, 1.96]]      # standard error 1
-    few = build._bands(forecast, [("2026-01-01", 1, 9.0)] * 10)
+    few = build._bands(forecast, [("2026-01-01", 1, 9.0, 9.0)] * 10)
     assert few[0] == [80.0, 1.96, 1.28, .67]         # too few errors: the model's own band
-    errors = [("2026-01-01", a, r) for a in (1, 2) for r in np.linspace(0, 4, 101)]
+    errors = [("2026-01-01", a, r, r) for a in (1, 2) for r in np.linspace(0, 4, 101)]
     v, w95, w80, w50 = build._bands(forecast, errors)[1]
     assert (w95, w80, w50) == (3.8, 3.2, 2.0)        # the percentiles of the errors
+    small = [(d, a, r, r / 2) for d, a, r, _ in errors]                     # the same misses, but of at most 2 kg
+    assert build._bands(forecast, small)[1] == [80.0, 2.0, 2.0, 2.0]
+    tiny = [(d, a, r, r / 10) for d, a, r, _ in errors]                     # never narrower than the model's own band by this limit
+    assert build._bands(forecast, tiny)[1] == [80.0, 1.96, 1.28, .67]
     assert build._own_bands(forecast)[0] == [80.0, 1.96, 1.28, .67]
 
 

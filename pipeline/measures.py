@@ -25,20 +25,13 @@ def combine(renpho, fit):
     return _weeks(df.reset_index(drop=True))
 
 
-def stata_week(date):
-    """Stata's week(): week 1 starts on 1 January, week 52 has 8 or 9 days."""
-    return ((date.dt.dayofyear - 1) // 7 + 1).clip(upper=52)
-
-
 def _weeks(df):
-    week = stata_week(df["date"])
-    year = df["date"].dt.year
-    sunday = df["date"].dt.dayofweek == 6
-    # [weeknumber] counts weeks that have data; Sundays join the week before.
-    number = (year * 100 + week).rank(method="dense").astype(int)
-    df["weeknumber"] = number - sunday.astype(int)
-    # [week1] runs on across years, 52 for each year that has data.
-    df["week1"] = week - sunday.astype(int) + 52 * (year.rank(method="dense").astype(int) - 1)
+    """[weeknumber] Weeks from Monday to Sunday, counted without gaps.
+
+    Stata's weeks began on the weekday of 1 January, so a Sunday could join
+    days long before it. The day 5 January 1970 was a Monday.
+    """
+    df["weeknumber"] = (df["date"] - pd.Timestamp("1970-01-05")).dt.days // 7
     return df
 
 
@@ -57,25 +50,28 @@ def monthly(df):
     """[kg_mean, Minmonth, Maxmonth] plus the plain average of all weigh-ins."""
     out = df.groupby("month")["weight_kg"].agg(
         min="min", max="max", plain_mean="mean", n="size")
-    # The month's own lowest row sets the 52-week window, as in Stata.
     out["mean"] = lowest(df, "weeknumber").groupby("month")["weight_kg"].mean()
-    low = df.sort_values(["month", "weight_kg", "date"], kind="stable")
-    out["week1"] = low.groupby("month")["week1"].first()
     return out.reset_index()
 
 
+def _middle(dates):
+    """The day halfway between the first and the last date."""
+    return dates.min() + (dates.max() - dates.min()) // pd.Timedelta(days=2) * pd.Timedelta(days=1)
+
+
 def seasonal(months):
-    """[kg_S] Average of the monthly means in each quarter."""
-    quarter = months["month"].dt.to_period("Q").dt.to_timestamp()
-    return months.groupby(quarter)["mean"].mean().rename_axis("date").reset_index(name="weight_kg")
+    """[kg_S] Average of the monthly means in each quarter, dated in the middle of its months."""
+    quarter = months["month"].dt.to_period("Q")
+    out = months.groupby(quarter).agg(date=("month", _middle), weight_kg=("mean", "mean")).reset_index(drop=True)
+    out["date"] += pd.Timedelta(days=14)
+    return out
 
 
 def eight_weeks(df):
-    """[kg_8week] Average of the weekly lows in blocks of 8 weeks."""
+    """[kg_8week] Average of the weekly lows in blocks of 8 weeks, dated in the middle of the block's weigh-ins."""
     low = lowest(df, "weeknumber")
-    block = np.ceil(low["week1"] / 8).astype(int)
-    return low.groupby(block).agg(date=("date", "min"), weight_kg=("weight_kg", "mean")) \
-        .reset_index(drop=True)
+    block = (low["weeknumber"] - low["weeknumber"].min()) // 8
+    return low.groupby(block).agg(date=("date", _middle), weight_kg=("weight_kg", "mean")).reset_index(drop=True)
 
 
 def _turning_points(kg):
@@ -100,30 +96,31 @@ def _turning_points(kg):
 
 
 def bulk_cut(months):
-    """[range3_3, diff2, diff3] Periods in which weight rises or falls."""
+    """[range3_3, diff2, diff3] Periods in which weight rises or falls.
+
+    A period runs from the turning month before it to its own last month. Both
+    its direction and its size are the difference between these two. Stata took
+    the direction from the months inside the period only.
+    """
     kg = months["mean"].to_numpy()
-    turn = _turning_points(kg)
     # A turning month closes its period; the next month opens a new one.
-    first = np.cumsum(turn) - turn
-    change = pd.Series(kg).groupby(first).transform(lambda s: s.iloc[-1] - s.iloc[0]).to_numpy()
-    # Join neighbours that go in the same direction.
-    up = change >= 0
-    period = np.concatenate([[0], np.cumsum(up[1:] != up[:-1])])
-    rows = []
-    for p in np.unique(period):
-        i = np.flatnonzero(period == p)
-        start = kg[i[0] - 1] if i[0] > 0 else kg[i[0]]
-        total = kg[i[-1]] - start
-        rows.append({
-            "start": months["month"].iloc[i[0]], "end": months["month"].iloc[i[-1]],
-            "months": len(i), "change": total, "per_month": total / len(i),
-        })
-    return pd.DataFrame(rows)
+    ends = sorted({*np.flatnonzero(_turning_points(kg)), len(kg) - 1})
+    periods = []                                        # [first month, last month, change]
+    for end in ends:
+        first = periods[-1][1] + 1 if periods else 0
+        change = kg[end] - kg[max(first - 1, 0)]
+        # Join neighbours that go in the same direction.
+        if periods and (change >= 0) == (periods[-1][2] >= 0):
+            periods[-1][1:] = [end, periods[-1][2] + change]
+        else:
+            periods.append([first, end, change])
+    return pd.DataFrame([{
+        "start": months["month"].iloc[a], "end": months["month"].iloc[b],
+        "months": b - a + 1, "change": change, "per_month": change / (b - a + 1),
+    } for a, b, change in periods])
 
 
-def year_windows(months, df):
-    """[thisyear, pastyear] The last 52 weeks and the 52 before them."""
-    last = df["week1"].iloc[-1]
-    now = months[months["week1"] >= last - 52]
-    before = months[(months["week1"] < last - 52) & (months["week1"] >= last - 104)]
-    return now, before
+def year_windows(months):
+    """[thisyear, pastyear] The last 12 calendar months, with the running one, and the 12 before them."""
+    ago = (months["month"].iloc[-1].to_period("M") - months["month"].dt.to_period("M")).map(lambda gap: gap.n)
+    return months[ago < 12], months[(ago >= 12) & (ago < 24)]
