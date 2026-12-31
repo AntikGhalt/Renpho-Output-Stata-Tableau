@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop, flatten } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten, makeRoom } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -61,6 +61,8 @@ function refine(faces, count) {
   return { index, skin, plain: (p, size) => spread(p, size, false) };
 }
 
+const triangles = quads => { const out = []; for (let i = 0; i < quads.length; i += 4) { const [a, b, c, d] = quads.subarray(i, i + 4); out.push(a, b, c); if (d !== a) out.push(a, c, d); } return out; };
+
 export async function loadBody(sex = "male") {
   const woman = sex === "female", r = await fetch(woman ? "body-female.bin" : "body.bin");
   if (!r.ok) throw new Error(r.status);
@@ -87,6 +89,7 @@ export async function loadBody(sex = "male") {
     const m = morphs[name + (w < 0 ? "-" : "+")], k = sign * Math.abs(w) * head.unit;
     for (let i = 0; i < m.at.length; i++) for (let c = 0; c < 3; c++) p[m.at[i] * 3 + c] += k * m.by[i * 3 + c];
   };
+  const clear = makeRoom(rest, arm, triangles(view(Uint16Array, head.faces)));
   let stand = null;                                 // made when first needed
   const stance = (p, how) => {
     if (!stand) {                                   // the arm tape is 52% of the way from the shoulder to the elbow
@@ -165,7 +168,7 @@ export async function loadBody(sex = "male") {
       for (let round = 0; ; round++) {
         p.set(open);
         if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the limbs
-        closeLegs(p, arm, guide);
+        closeLegs(p, arm, guide, how.grown);
         if (belt) for (let i = 0; i < 3; i++) level();            // smoothing the front of the shorts changes these tapes a little
         const off = limbs.map(n => [n, goal[n] - around(p, n)]);
         if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
@@ -178,6 +181,13 @@ export async function loadBody(sex = "male") {
     }
     else if (woman && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide); level(); }      // no groove in the front of her shorts
     if (woman) spanTop(p, guide, arm);
+    const high = names.filter(n => n === "shoulders" || n === "chest"), before = high.map(n => around(p, n));
+    p.open = clear(p);                              // how far each arm opened, left and right, in radians
+    if (Math.max(...p.open)) for (let round = 0; round < 3; round++) high.forEach((n, k) => {          // the opened arms change these tapes a little: put that back
+      const now = around(p, n), off = before[k] - now, side = off < 0 ? -1 : 1;
+      put(n, side); const gain = Math.abs(around(p, n) - now); put(n, side, -1);
+      if (gain) put(n, side * Math.min(1, Math.abs(off) / gain));
+    });
     return p;
   }
 
