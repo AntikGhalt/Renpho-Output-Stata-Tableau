@@ -125,7 +125,7 @@ button.link { all:unset; cursor:pointer; text-decoration:underline; } button.lin
   #measures { grid-template-columns:1fr; gap:4px; } .rowname { margin-top:6px; }
   .joined { width:100%; flex-wrap:wrap; } .joined .chip { flex:1 1 30%; border-top:1px solid var(--grid); justify-content:space-between; } .joined .all { width:100%; min-height:34px; } .joined .all + .chip { border-left:0; } .joined .chip [data-id] { padding-left:6px; gap:4px; } .joined .key { width:9px; } .joined .info { width:22px; } .joined { font-size:.8125rem; } .joined button { font-size:.8125rem; }
 }
-svg text.strong { paint-order:stroke; stroke:var(--surface); stroke-width:3px; stroke-linejoin:round; }
+svg text.strong, svg text.main { paint-order:stroke; stroke:var(--surface); stroke-width:3px; stroke-linejoin:round; }
 #ahead { display:flex; flex-wrap:wrap; align-items:center; gap:4px 14px; margin-top:8px; font-size:.875rem; } #ahead label { display:flex; align-items:center; gap:12px; } #aheadrange { width:220px; accent-color:var(--s1); } #ahead output { color:var(--ink2); font-variant-numeric:tabular-nums; }
 #errors { max-width:460px; } #errors th, #errors td { padding:5px 6px; }
 @media (max-width:640px) { #ahead label { width:100%; } #aheadrange { flex:1; } #ahead output { min-height:2.9em; } }

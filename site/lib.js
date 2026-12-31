@@ -1,4 +1,5 @@
 /* Shared helpers and the line chart. */
+import { free, worth } from "./labels.js";
 export const $ = id => document.getElementById(id);
 export const ms = d => Date.parse(d.slice(0, 10) + "T00:00:00Z");
 export const kg = v => v.toFixed(2);
@@ -106,9 +107,13 @@ export function lineChart(host, lines, opt) {
   const f = frame(host, opt.height, lo, hi, x0, x1, opt.label);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
-  const ends = [];
+  const ends = [], over = [], taken = [];                      // the places of the values written on the chart
   // An end value stands after its point, or over it where the chart ends.
-  const endText = (x, cy, gap, text) => f.svg.append(s("text", x + gap + 38 <= f.W ? { x: x + gap, y: cy + 4, class: "strong" } : { x: f.W - 2, y: Math.max(12, cy - 9), "text-anchor": "end", class: "strong" }, text));
+  const endText = (x, cy, gap, text) => {
+    const after = x + gap + 38 <= f.W, y = after ? cy + 4 : Math.max(12, cy - 9), wide = text.length * 7;
+    taken.push(after ? [x + gap, y - 10, x + gap + wide, y + 2] : [f.W - 2 - wide, y - 10, f.W - 2, y + 2]);
+    over.push(s("text", after ? { x: x + gap, y, class: "strong" } : { x: f.W - 2, y, "text-anchor": "end", class: "strong" }, text));
+  };
   const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
   for (const l of [...faint, ...lines]) {
     const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
@@ -134,6 +139,8 @@ export function lineChart(host, lines, opt) {
       endText(f.x(p[0]), cy, 8, opt.value(p[1]));
     }
   }
+  f.svg.append(...over);                            // the values stand over every line and point
+  if (opt.main) mainPoints(f, lines.filter(l => !l.quiet), [...faint, ...lines], taken, opt, hi - lo);
   const stops = [...new Set(times)].sort((a, b) => a - b);
   const hair = s("line", { y1: f.T, y2: f.height - f.B, stroke: "var(--axis)", visibility: "hidden" });
   f.svg.append(hair);
@@ -178,6 +185,42 @@ export function lineChart(host, lines, opt) {
     if (go) { e.preventDefault(); read(Math.max(0, Math.min(stops.length - 1, at + go))); }
   });
   return { lo, hi };
+}
+
+/* The main highs and lows, and the mean of the stable stretches. The most important ones choose their place first;
+   one that would touch another value or a line is left out. */
+function mainPoints(f, lines, all, taken, opt, range) {
+  const at = p => [f.x(p[0]), f.y(p[1])], ways = all.flatMap(l => [l.points, l.next || []].flatMap(q => q.slice(1).map((p, i) => [...at(q[i]), ...at(p)])));
+  if (opt.mark) {                                   // the text and the grip of the line that can be dragged
+    const x = Math.max(f.L, Math.min(f.W - f.R, f.x(opt.mark.at))), wide = 20 + opt.mark.text.length * 7;
+    taken.push(x < f.L + 150 ? [x - 11, f.T, x + wide, f.T + 22] : [x - wide, f.T, x + 11, f.T + 22], [x - 2, f.T, x + 2, f.height - f.B]);
+  }
+  const room = [f.L + 2, 2, f.W - 2, f.height - f.B - 2], told = [];
+  const list = lines.flatMap(l => worth(l.points, range).map(p => ({ ...p, l }))).sort((a, b) => !!a.from - !!b.from || b.size - a.size);   // the points first, then the stretches around them
+  let left = Math.max(8, Math.min(14, Math.round(f.W / 42)));       // more would hide the main ones
+  for (const p of list) {
+    if (!left && !p.from) continue;
+    if (p.from) {                                   // one label for a stable stretch, also when several lines show it
+      if (told.some(o => Math.min(o.to, p.to) - Math.max(o.from, p.from) > (p.to - p.from) / 3)) continue;
+      const a = f.x(p.from), b = f.x(p.to), text = `stable ${p.v.toFixed(1)}`, half = Math.max(b - a, text.length * 6.3) / 2, mid = Math.max(f.L + 2 + half, Math.min(f.W - 2 - half, (a + b) / 2));
+      const near = p.l.points.filter(q => q[0] >= p.from && q[0] <= p.to).map(q => f.y(q[1])), top = Math.min(...near), low = Math.max(...near);
+      const tops = [6, 12, 18, 24, 32, 40].flatMap(d => [top - d - 17, low + d]), k = free(tops.map(y => [mid - half, y, mid + half, y + 17]), taken, ways, room);
+      if (k < 0) continue;
+      const y = tops[k], over = k % 2 === 0, bar = over ? y + 16 : y + 1, tip = over ? 4 : -4;
+      told.push(p); taken.push([mid - half, y, mid + half, y + 17]);
+      f.svg.append(s("path", { d: `M${a},${bar + tip}V${bar}H${b}V${bar + tip}`, fill: "none", stroke: p.l.color, "stroke-opacity": .7 }),
+        s("text", { x: mid, y: over ? y + 11 : y + 14, "text-anchor": "middle", class: "main" }, text));
+      continue;
+    }
+    const [x, y] = at([p.t, p.v]), text = opt.value(p.v), half = text.length * 3.5, up = p.high;
+    const spots = [6, 11].flatMap(d => [0, -10, 10, -20, 20].map(dx => [x + dx, up ? y - d - 11 : y + d]));
+    const k = free(spots.map(([cx, t]) => [cx - half, t, cx + half, t + 11]), taken, ways, room);
+    if (k < 0) continue;
+    const [cx, t] = spots[k];
+    left--;
+    taken.push([cx - half, t, cx + half, t + 11]);
+    f.svg.append(s("circle", { cx: x, cy: y, r: 3, fill: p.l.color }), s("text", { x: cx, y: t + 10, "text-anchor": "middle", class: "main strong" }, text));
+  }
 }
 
 /* A line across the chart that can be dragged: the day from which the forecast starts. */
