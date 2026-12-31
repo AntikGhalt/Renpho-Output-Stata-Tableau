@@ -13,13 +13,14 @@ still in this repository's history.
 | `data/renpho.csv` | One row per weigh-in |
 | `data/google_fit.csv` | Lowest weight per day before the scale |
 | `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`. Add a row for each new session |
+| `data/profile.json` | Sex and height, for the 3D body: see [below](#sex-and-height) |
 | `data/reading.json` | Bulk, cut and stable periods read by Claude in chat, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |
 | `data/inbox/` | Drop an app export here to add it by hand |
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
 | `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the seasonal and adaptive models with their forecasts, and the skinfolds; and `site/past.json`, what both models would have forecast on past dates |
 | `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
 | `site/` | The website, published by Vercel |
-| `tools/build_body.py` | Makes the 3D body (`site/body.bin`) from MakeHuman assets (CC0). Not part of the weekly update |
+| `tools/build_body.py` | Makes the 3D bodies (`site/body.bin`, and `site/body-female.bin` with `female`) from MakeHuman assets (CC0). Not part of the weekly update |
 | `.github/workflows/update.yml` | The weekly job. Run it at any time from the Actions tab |
 
 ## Settings
@@ -32,6 +33,25 @@ out. That is why the job runs once a week.
 
 In the Renpho app, "Custom" is the high hip. Skinfolds saved as Custom 1
 (abdomen), Custom 2 (arm) and Custom 3 (thigh) are read from there too.
+
+## Sex and height
+
+The 3D body is a man's or a woman's, and the tape is read against the height.
+Both come from the Renpho profile at every download, and are saved in
+`data/profile.json`. In a public repository they are public, like the tape
+values.
+
+Renpho does not document its code for sex. We use 0 for women and 1 for men, as
+the scale itself does. To choose by hand, or without a download, write the file
+yourself; `"locked": true` stops the download from changing it:
+
+```
+{"sex": "female", "height_cm": 165, "locked": true}
+```
+
+To use this repository for somebody else, also replace the files in `data/`.
+The body appears once every tape site was measured at least once, high hip
+("Custom") included.
 
 ## The AI reading
 

@@ -79,8 +79,35 @@ def girths_to_frame(records):
     return out.sort_values("datetime").reset_index(drop=True)
 
 
+# Sex in the Renpho profile. Not documented by Renpho: the code is the one that the scale itself uses
+# (github.com/oliexdev/openScale/issues/900).
+SEX = {"0": "female", "1": "male"}
+
+
+def owner(info, records):
+    """Sex and height in cm of the account owner, or None where they are not clear.
+
+    Both come from the profile, or from the newest weigh-in that has them. The
+    height must agree with the one the scale used for BMI, else that one is used.
+    """
+    rows = [info or {}, *sorted(records, key=lambda r: float(r.get("timeStamp") or 0), reverse=True)]
+    sex = next((SEX[str(r["gender"])] for r in rows if str(r.get("gender")) in SEX), None)
+    from_bmi = [100 * (float(r["weight"]) / float(r["bmi"])) ** .5 for r in rows[1:31] if float(r.get("weight") or 0) and float(r.get("bmi") or 0)]
+    from_bmi = float(pd.Series(from_bmi).median()) if from_bmi else None
+    height = None
+    for r in rows:
+        value = pd.to_numeric(r.get("height"), errors="coerce")
+        # The unit is not documented either: cm, or inches.
+        fits = [h for h in (value, value * 2.54) if 120 <= h <= 220 and (from_bmi is None or abs(h - from_bmi) < 2)]
+        if fits:
+            height = fits[0]
+            break
+    height = height or from_bmi
+    return {"sex": sex, "height_cm": round(float(height), 1) if height else None}
+
+
 def fetch():
-    """Return the weigh-ins and the tape measurements of the account owner."""
+    """Return the weigh-ins, the tape measurements and the profile of the account owner."""
     from renpho import RenphoClient
 
     client = RenphoClient(os.environ["RENPHO_EMAIL"], os.environ["RENPHO_PASSWORD"])
@@ -93,4 +120,7 @@ def fetch():
     raw = client.get_girth_measurements()
     own = [r for r in raw if str(r.get("userId", client.user_id)) == str(client.user_id)]
     print(f"Tape sessions: {len(own)}")
-    return to_frame(records), girths_to_frame(own)
+    profile = owner(client.user_info, records)
+    for name, value in profile.items():             # the values themselves are not printed
+        print(f"Profile {name}: {'read' if value else 'not found, the saved one stays'}")
+    return to_frame(records), girths_to_frame(own), profile

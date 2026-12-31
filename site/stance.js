@@ -21,8 +21,13 @@ function curve(points) {
   };
 }
 const SPINE = curve([[60, 0], [86, .3], [106, -.6], [126, -.2], [146, -.2], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
-const LOW = 4.8, SHORT = .06, CLOSE = 1.5, BEND = .36, THUMB = .38;   // fingers: share of the spread taken away, bend, and turn of the thumb, in radians
-const WIDTH = curve([[74, .98], [86, .97], [95, 1], [102, .935], [107, .955], [113, .985], [122, 1]]);      // share of the width that stays
+const SHORT = .06, CLOSE = 1.5, BEND = .36, THUMB = .38;   // fingers: share of the spread taken away, bend, and turn of the thumb, in radians
+/* WIDTH: share of the width that stays. The others in cm. LOW: how much the fork goes down. SEAT and OUT: how much the seat gains
+   behind and beside. ABOVE: how much flatter it is over the seat. FRONT: how much fuller low on the belly.
+   SLOPE: how much the shoulders drop.
+   The woman's body has rounder hips and a lower fork from the start. */
+const MAN = { LOW: 4.8, SEAT: 3.5, OUT: .8, ABOVE: 1.2, FRONT: 2.5, SLOPE: .3, WIDTH: curve([[74, .98], [86, .97], [95, 1], [102, .935], [107, .955], [113, .985], [122, 1]]) };
+const WOMAN = { LOW: .8, SEAT: 1.3, OUT: .3, ABOVE: .2, FRONT: .8, SLOPE: 1.5, WIDTH: curve([[88, 1], [100, .97], [114, .93], [124, .975], [130, 1]]) };
 
 /* The model's fingers are stretched and spread. This closes them and bends them a little, as a change of each point. */
 function relaxed(rest, arm, elbow) {
@@ -80,7 +85,8 @@ export function taperLegs(p, rest, arm, { thigh, full }) {
 }
 
 /* arm: 0 to 255, how much each point belongs to an arm. joint and elbow: of the left arm. */
-export function makeStance(rest, arm, joint, elbow) {
+export function makeStance(rest, arm, joint, elbow, guide = rest, woman = false) {
+  const { WIDTH, LOW, SEAT, OUT, ABOVE, FRONT, SLOPE } = woman ? WOMAN : MAN;
   const count = arm.length;
   const turn = (p, i, by, c, a, b) => {              // around the point c, in the plane of the axes a and b
     const s = Math.sin(by), k = Math.cos(by), u = p[i + a] - c[a], v = p[i + b] - c[b];
@@ -92,7 +98,7 @@ export function makeStance(rest, arm, joint, elbow) {
      thigh and full: see taper. */
   return function stand(p, { belly = 1, seat = 1, thigh = 0, full = 0 } = {}) {
     for (let i = 0; i < count; i++) {
-      const j = i * 3, x = rest[j], y = rest[j + 1], z = rest[j + 2], a = arm[i] / 255, trunk = 1 - a, side = x < 0 ? -1 : 1, ax = Math.abs(x);
+      const j = i * 3, place = arm[i] > 127 ? rest : guide, x = place[j], y = place[j + 1], z = place[j + 2], a = arm[i] / 255, trunk = 1 - a, side = x < 0 ? -1 : 1, ax = Math.abs(x);
       if (a > 0) {
         if (hand[j] || hand[j + 1] || hand[j + 2]) for (let c = 0; c < 3; c++) p[j + c] += hand[j + c];
         const c = [side * joint[0], joint[1], joint[2]], e = [side * elbow[0], elbow[1], elbow[2]];
@@ -101,22 +107,23 @@ export function makeStance(rest, arm, joint, elbow) {
         turn(p, j, -.38 * step(along, long - 5, long + 5) * a, e, 2, 1);        // the elbow less bent
         turn(p, j, -side * .13 * a, c, 0, 1);       // the arm closer to the body
       }
+      if (woman) p[j] -= side * 1.2 * (a + trunk * step(ax, 12, 20) * step(y, 118, 136));      // narrower shoulders, the arms go with them
       // The trunk: depth, width and curves. The arms follow their shoulder.
       const front = step(z, -1, 7), back = step(z, 1, -6), middle = Math.exp(-((ax / 15) ** 4));
       p[j] *= 1 + (WIDTH(y) - 1) * trunk;
       p[j + 2] += trunk * SPINE(y) + a * SPINE(joint[1]);
-      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * 2.5 * Math.min(1, 1.7 * belly - .7) * bell(y, 88, 12, 9);
+      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * FRONT * Math.min(1, 1.7 * belly - .7) * bell(y, 88, 12, 9);
       const far = ((ax - 7.2) / (ax < 7.2 ? 15 : 10)) ** 2 + ((y - 88.8) / (y < 88.8 ? 7.3 : 10.5)) ** 2;       // each half of the seat is a ball
-      p[j + 2] -= trunk * step(z, 2, -3) * seat * 3.5 * Math.max(0, 1 - far) ** 1.4;
-      p[j] += side * trunk * seat * .8 * bell(y, 86, 5, 6) * step(ax, 8, 15);        // and the hips curve out beside it
-      p[j + 2] += trunk * back * 1.2 * bell(y, 100, 5, 7);                      // flatter above it
+      p[j + 2] -= trunk * step(z, 2, -3) * seat * SEAT * Math.max(0, 1 - far) ** 1.4;
+      p[j] += side * trunk * seat * OUT * bell(y, 86, 5, 6) * step(ax, 8, 15);        // and the hips curve out beside it
+      p[j + 2] += trunk * back * ABOVE * bell(y, 100, 5, 7);                      // flatter above it
       p[j + 2] += trunk * middle * (front * 1.3 * bell(y, 124, 9, 9) - back * 1.3 * bell(y, 116, 8, 13));   // a deeper rib cage
-      p[j + 1] -= .3 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
+      p[j + 1] -= SLOPE * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
       const slim = .035 * trunk * bell(y, 73, 10, 8);                           // the thigh tapers from under the seat
       p[j] -= side * (ax - 9 - Math.max(0, 88 - y) * .2) * slim; p[j + 2] -= z * slim;
       if (thigh || full) {
-        const more = trunk * taper(y, thigh, full);
+        const more = trunk * taper(rest[j + 1], thigh, full);
         p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * more; p[j + 2] += (z - 2) * more;
       }
       // The legs come together: moved across, not turned, so that the feet stay flat.
@@ -148,7 +155,7 @@ export function closeLegs(p, arm, model) {
 }
 
 /* The front of the shorts is one smooth surface: beside its middle line it takes the depth found a little further out. */
-function flatten(p, arm, model) {
+export function flatten(p, arm, model) {
   const beside = [], n = arm.length;
   for (let i = 0; i < n; i++) {                     // very large thighs push the middle past itself: each side stays on its own
     const j = i * 3, x = model[j], ax = Math.abs(x);
@@ -160,5 +167,16 @@ function flatten(p, arm, model) {
   for (let i = 0; i < n; i++) {
     const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, 104, 98) : 0;
     if (share) p[j + 2] += share * Math.max(-6, Math.min(6, depth(y) - z));
+  }
+}
+
+/* A sports top spans the space between the breasts instead of following it. The tape does the same, so the chest keeps its girth. */
+export function spanTop(p, guide, arm) {
+  const peaks = [], n = arm.length;
+  for (let i = 0; i < n; i++) { const x = Math.abs(guide[i * 3]), y = guide[i * 3 + 1]; if (arm[i] < 60 && guide[i * 3 + 2] > 2 && x > 5 && x < 14 && y > 114 && y < 142) peaks.push([p[i * 3 + 1], p[i * 3 + 2]]); }
+  const depth = y => { let t = 0, w = 0; for (const [a, z] of peaks) { const g = Math.exp(-(((a - y) / 1.8) ** 2) + 1.2 * (z - 15)); t += g * z; w += g; } return w ? t / w : 0; };
+  for (let i = 0; i < n; i++) {
+    const j = i * 3, ax = Math.abs(p[j]), y = guide[j + 1], share = arm[i] < 60 && guide[j + 2] > 2 ? .8 * step(ax, 10, 5) * step(y, 117, 122) * step(y, 137, 132) : 0;
+    if (share) p[j + 2] += share * Math.max(0, depth(p[j + 1]) - .5 - p[j + 2]);
   }
 }

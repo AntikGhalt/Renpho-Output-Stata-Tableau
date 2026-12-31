@@ -414,6 +414,7 @@ def summary(renpho, fit, girths, thickness, past=None):
         "body": {c: _points(body, "month", c) for c in ("body_fat_pct", "fat_kg", "muscle_kg")},
         "girths": tape(girths),
         "thickness": folds(girths, thickness),
+        "profile": {k: v for k, v in load.read_profile().items() if k in ("sex", "height_cm")},
     }
 
 
