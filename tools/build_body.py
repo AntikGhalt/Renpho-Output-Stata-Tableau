@@ -155,8 +155,9 @@ for s_,k,sign in (('left','L',1),('right','R',-1)):
     c,d=J(f'upperleg01.{k}____head'),J(f'lowerleg01.{k}____head')
     t=((v-c)@(d-c))/((d-c)@(d-c)); away=v-(c+t[:,None]*(d-c)); away[:,1]=0
     fade=smoothstep((t+.32)/.42)*(1-.72*smoothstep((t-.22)/.75))*(1-smoothstep((t-.95)/.4))*smoothstep(X*sign/.12)*torso
+    if FEMALE: fade=smoothstep((t+.32)/.42)*(1-.6*smoothstep((t-.05)/.85))*(1-smoothstep((t-.9)/.6))*smoothstep(X*sign/.12)*torso   # hers is measured lower on the leg: an even taper from the hip to under the knee
     for q,z,k in (('+',1,.65),('-',-1,.15)):             # less towards the other leg
-        a=away.copy(); a[:,0]*=np.where(a[:,0]*sign<0,k,1); put(f'thigh_{s_}{q}',a*(fade*z*.12)[:,None])
+        a=away.copy(); a[:,0]*=np.where(a[:,0]*sign<0,max(k,.85) if FEMALE and z>0 else k,.9 if FEMALE else 1); put(f'thigh_{s_}{q}',a*(fade*z*.12)[:,None])
 for q,t in (('+','incr'),('-','decr')): put('shoulders'+q,posed(target(f'measure/measure-shoulder-dist-{t}')))
 # Rings the tape follows: where a plane through c, square to n, cuts the skin.
 def cut(c,n,mask,v=v):

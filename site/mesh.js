@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, spanTop } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -95,23 +95,24 @@ export async function loadBody(sex = "male") {
     }
     return stand(p, how);
   };
-  // Standing upright, the thigh is measured lower: a level cut, about 70 cm over the floor once the body stands.
-  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) {
-    const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - 72.2, leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
+  // Where the thigh is really measured: about 70 cm over the floor. "upright" is a level cut that gets there once
+  // the body stands; "apart" is for the model with its legs apart, square to the leg, and a little higher on a woman, whose legs start lower.
+  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", 72.2, 0], ["apart", woman ? 75 : 70, .17]]) {
+    const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - height - tilt * (rest[i * 3] * side - 13), leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
     for (let i = 0; i < f.length; i++) {
       const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
       if (leg(a) && leg(b) && at(a) * at(b) < 0) cut.set(a * 65536 + b, [a, b, at(a) / (at(a) - at(b))]);
     }
-    head.rings[name + "_low"] = [...cut.values()];
+    head.rings[name + "_" + pose] = [...cut.values()];
   }
-  const ring = (p, name, upright = false) => tapeLoop((upright && head.rings[name + "_low"] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
-  const around = (p, name, upright) => length(ring(p, name, upright));
+  const ring = (p, name, pose) => tapeLoop((head.rings[name + "_" + pose] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
+  const around = (p, name, pose) => length(ring(p, name, pose));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null } = {}) {
-    const around = (p, name) => length(ring(p, name, how)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null } = {}) {
+    const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
-    if (how) stance(p, how);
+    if (how) stance(p, how); else if (large) taperLegs(p, rest, arm, large);
     const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
       const { fat = 0, muscle = 0 } = mix[n] || {};
       add(p, n, k * (1 - fat - muscle), sign); add(p, n + "_fat", k * fat, sign); add(p, n + "_muscle", k * muscle, sign);
@@ -164,7 +165,7 @@ export async function loadBody(sex = "male") {
       for (let round = 0; ; round++) {
         p.set(open);
         if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the limbs
-        closeLegs(p, arm, guide, woman);
+        closeLegs(p, arm, guide);
         if (belt) for (let i = 0; i < 3; i++) level();            // smoothing the front of the shorts changes these tapes a little
         const off = limbs.map(n => [n, goal[n] - around(p, n)]);
         if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
@@ -292,9 +293,11 @@ void main() {
     g *= mix(1., .35, shorts);
     g = vec3(g.x * view.x + g.z * view.y, g.y, g.z * view.x - g.x * view.y); g -= dot(g, n) * n;
     float size = length(g); n = normalize(n - g * min(1., 1.1 / max(size, .001)));
+    float between = seat * step(K.x, .5) * smoothstep(0., 4., R.z) * line(R.x, 6.) * smoothstep(75., 82., R.y) * smoothstep(94., 90., R.y);
     if (seat > 0.) {                              // cloth softens the shade under the seat, and spans the cleft instead of following it
       vec3 across = vec3(view.x, 0., -view.y);
       n -= across * dot(n, across) * .65 * seat * shorts * smoothstep(0., -4., R.z) * line(R.x, 2.6) * smoothstep(85., 89., R.y);
+      n -= across * dot(n, across) * .85 * between;                             // and between the thighs in front
       n = normalize(vec3(n.x, n.y * (1. - .45 * seat * shorts), n.z));
     }
     key = dot(n, normalize(vec3(-.55, .6, .6)));
@@ -304,6 +307,7 @@ void main() {
     open *= 1. - trunk_ * min(.5, .45 * roll) * line(R.y - 96.4, 2.) * smoothstep(-6., 3., R.z);
     open *= 1. - trunk_ * min(.3, .22 * roll) * (line(R.y - 107.2 - .014 * a_ * a_ - .25 * sin(R.x * .45 + 1.), .55) * smoothstep(.8, 2.2, a_) * smoothstep(13., 3., a_) * smoothstep(0., 5., R.z) + .6 * line(R.y - 109.6 - .4 * min(R.z + 2., 0.), .6) * smoothstep(10., 14., a_) * smoothstep(5., 0., R.z));
     open = mix(open, max(open, .82 + .1 * seat), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
+    open = mix(open, max(open, .8), between);
     float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.))) - 1.5 * seat;       // the fold under the seat rises outwards
     open *= 1. - trunk_ * min(.5, .02 + .3 * roll + .06 * seat) * line(R.y - under_, .9 + 1.2 * seat) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
     open *= 1. - seat * trunk_ * (.16 * line(R.x, 1.) + .3 * line(R.x, 1.6) * smoothstep(91., 86., R.y)) * smoothstep(81., 85., R.y) * smoothstep(96., 92., R.y) * smoothstep(0., -4., R.z);   // between its two halves
