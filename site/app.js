@@ -101,12 +101,19 @@ function table(inside) {
 const DAY = 864e5;
 let months = 6;                                    // length of the forecast
 let past = null, origin = null;                    // earlier forecasts, and the one shown (null: from today)
-/* The forecasts of past dates are loaded the first time that somebody asks for a model. */
+/* The forecasts of past dates are loaded soon after the page. Without them the line cannot be dragged, so a failed
+   download is tried again: after a moment, when the connection or the app comes back, and with a button. */
+let fetching = false, failed = 0;
+const forecasts = () => shown.has("model") || shown.has("adaptive");
 function loadPast() {
-  if (past) return;
-  past = [];
-  fetch("past.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => { past = json.dates; drawPeriod(); }).catch(console.error);
+  if (past || fetching) return;
+  fetching = true;
+  fetch("past.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(json => { past = json.dates; }, error => { console.error(error); if (++failed < 4) setTimeout(loadPast, 1500 * failed); })
+    .then(() => { fetching = false; if (forecasts() && (past || failed > 3)) drawPeriod(); });
 }
+addEventListener("online", () => { if (data) loadPast(); });
+document.addEventListener("visibilitychange", () => { if (data && !document.hidden) loadPast(); });
 function moveOrigin(i) {
   glide = null; easing++;
   origin = i >= past.length ? null : Math.max(0, i);
@@ -209,14 +216,15 @@ function drawPeriod() {
   const [from, to] = slider.get(), start = monthStart(from), stop = monthStart(to + 1);
   const inside = d => ms(d) >= start && ms(d) < stop;
   const cut = points => points.filter(p => inside(p[0])).map(p => [ms(p[0]), ...p.slice(1)]);
-  const last = ms(data.last.date), later = shown.has("model") || shown.has("adaptive");
-  if (later) loadPast();
+  const last = ms(data.last.date), later = forecasts();
+  if (later && failed < 4) loadPast();
   const said = later && data.model?.forecast && data.adaptive?.forecast ? origin == null ? today() : past[origin] : null;   // the month chosen
   const then = glide != null || origin != null ? glide != null ? between(glide) : said : null;       // what is drawn: the same, or between two months
   const began = then ? ms(then.date) : last;
   const open = said && (then ? began < stop && began > start : stop > last);
   $("ahead").hidden = !later;
   $("aheadrange").disabled = !open;
+  const dated = past?.length && dateOf(0) < stop - 2 * DAY;       // some date with a forecast is in the period, or can be reached from it
   const until = new Date(ms(said?.date || data.last.date)); until.setUTCMonth(until.getUTCMonth() + months - (origin != null ? 1 : 0), 28);
   const furthest = new Date(last); furthest.setUTCMonth(furthest.getUTCMonth() + months, 28);
   const edge = stop > last ? +furthest : stop;
@@ -235,8 +243,13 @@ function drawPeriod() {
   $("earlier").disabled = !past?.length || origin === 0;
   $("later").disabled = $("today").disabled = origin == null;
   const real = origin != null && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
-  $("aheadtext").textContent = !open ? (then ? "Outside the period shown" : "Choose a period that ends today to see it") : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
+  $("aheadtext").textContent = !open ? (!past?.length ? "Choose a period that ends today to see it" : dated ? "Drag the line to a date in this period" : `The first forecast is from ${month(dateOf(0))}: choose a later period`) : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
     .map(([id, name]) => { const [, v, , wide, half] = next(id, said).at(-1), span = h => `${(v - h).toFixed(0)}–${(v + h).toFixed(0)}`; return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (50%: ${span(half)}, 80%: ${span(wide)})`; }).join(", ") + (!real ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
+  if (later && !past && failed > 3) {
+    const again = el("button", { type: "button", class: "link" }, "Try again");
+    again.onclick = () => { failed = 0; loadPast(); };
+    $("aheadtext").append(". The earlier dates did not load. ", again);
+  }
   // A month value stands in the middle of its month, so that it lines up with the weekly ones.
   const monthly = points => cut(points).map(([t, ...rest]) => [t + 14 * 864e5, ...rest]);
   const picked = MEASURES.filter(m => shown.has(m[0]));
@@ -250,7 +263,7 @@ function drawPeriod() {
     ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id),
       points: (id === "model" ? monthly : cut)(known(id)) }))],
     { height: room($("weight"), 340), until: open && months ? edge : 0, hold,
-      mark: later && past?.length && began > start && began < Math.max(stop, last + 1) ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",
+      mark: later && dated ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",
         step: by => { moveOrigin((origin ?? past.length) + by); $("weight").querySelector(".handle")?.focus({ preventScroll: true }); },
         move: slide, drop: settle } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
@@ -295,6 +308,7 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
   tapeSetup();
   makeFull(drawAll);
   drawPeriod(); tapeDraw(); compare.draw();
+  setTimeout(loadPast, 800);
   $("composition").addEventListener("toggle", drawPeriod);
   let width = innerWidth, height = innerHeight;     // the height counts in full screen only: phones change it while scrolling
   addEventListener("resize", () => { if (innerWidth !== width || document.body.classList.contains("isfull") && innerHeight !== height) { width = innerWidth; height = innerHeight; drawAll(); } });

@@ -182,7 +182,8 @@ export function lineChart(host, lines, opt) {
 
 /* A line across the chart that can be dragged: the day from which the forecast starts. */
 function handle(f, mark, x0, x1) {
-  const px = f.x(mark.at), y = f.T + 11, right = px < f.L + 150;
+  // A date outside the period shown leaves the line at the edge, where it can still be taken.
+  const px = Math.max(f.L, Math.min(f.W - f.R, f.x(mark.at))), y = f.T + 11, right = px < f.L + 150;
   const g = s("g", { class: "handle", tabindex: 0, role: "slider", "aria-label": "Start of the forecast", "aria-valuemin": 0, "aria-valuemax": mark.most, "aria-valuenow": mark.now, "aria-valuetext": mark.text },
     s("rect", { x: px - 16, y: f.T - 6, width: 32, height: f.height - f.T - f.B + 6, fill: "transparent" }),
     s("line", { x1: px, x2: px, y1: f.T, y2: f.height - f.B, stroke: "var(--ink2)", "stroke-width": 1.5 }),
@@ -193,7 +194,7 @@ function handle(f, mark, x0, x1) {
   g.addEventListener("pointerdown", e => {
     if (e.button) return;
     e.preventDefault(); e.stopPropagation(); hideTip();
-    const box = f.svg.getBoundingClientRect(), gap = f.x(mark.at) - (e.clientX - box.left) * f.W / box.width;
+    const box = f.svg.getBoundingClientRect(), gap = px - (e.clientX - box.left) * f.W / box.width;
     let wait = 0, x = 0;
     let moved = false;                              // a tap on the line reads the values there
     const go = v => { x = v.clientX; if (!moved && Math.abs(x - e.clientX) < 3) return; moved = true; wait ||= requestAnimationFrame(() => { wait = 0; mark.move(x0 + ((x - box.left) * f.W / box.width + gap - f.L) / (f.W - f.L - f.R) * (x1 - x0)); }); };
