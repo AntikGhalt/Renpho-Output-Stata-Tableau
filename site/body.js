@@ -27,6 +27,7 @@ const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes
 const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
 const MODELS = [["Stylized", 2], ["Mannequin", 1], ["Realistic", 3]];   // 0 is an older mannequin without folds, not shown
 const real = id => id === 1 || id === 3;             // shaped by tape and folds; Realistic also has skin and stands naturally
+const POSE = [, "apart", , "upright"];               // how it stands, which sets where the thigh is measured
 const STYLE = [0, 0, 2, 1];                          // how each model is drawn
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
@@ -317,7 +318,7 @@ export function makeBody(data, weightNear) {
   function paint() {
     const size = box(), { W, H, views } = size, both = compared(), back = Math.cos(turn) < -.02;
     const list = real(model) && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
-    const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n, model === 3)])) : {};
+    const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n, POSE[model])])) : {};
     $("figure").style.width = W + "px"; $("figure").style.height = H + "px";
     if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, STYLE[model], relief);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
@@ -378,7 +379,7 @@ export function makeBody(data, weightNear) {
     let best = null;
     for (const w of size.views) for (const n of SHAPED) {
       if (w.bare && n.startsWith("arm")) continue;
-      const seen = body.ring(drawn, n, model === 3).map(q => project(q, size, w)), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
+      const seen = body.ring(drawn, n, POSE[model]).map(q => project(q, size, w)), far = Math.min(...seen.map(q => Math.hypot(q[0] - px, q[1] - py)));
       if (far < reach && (!best || far < best.far)) best = { name: n, far };
     }
     return best;

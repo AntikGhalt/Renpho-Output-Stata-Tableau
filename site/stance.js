@@ -67,6 +67,18 @@ function relaxed(rest, arm, elbow) {
   return out;
 }
 
+/* A large thigh is full down to the knee, and not only at its top. thigh: how much larger it is than about 62 cm, as a
+   logarithm; full: the same against the hips. Gives the change of width and depth at each height. */
+const taper = (y, thigh, full) => Math.max(.4 * thigh, .5 * full) * bell(y, 61, 10, 8) - .5 * thigh * bell(y, 83, 7, 4);
+
+/* The same for the model with its legs apart, where the tape is about 2 cm lower on the leg. */
+export function taperLegs(p, rest, arm, { thigh, full }) {
+  if (thigh || full) for (let i = 0; i < arm.length; i++) {
+    const j = i * 3, y = rest[j + 1], side = rest[j] < 0 ? -1 : 1, more = (1 - arm[i] / 255) * taper(y + 2, thigh, full);
+    if (more) { p[j] += (rest[j] - side * (11.5 + Math.max(0, 78 - y) * .1)) * more; p[j + 2] += (rest[j + 2] - 1) * more; }
+  }
+}
+
 /* arm: 0 to 255, how much each point belongs to an arm. joint and elbow: of the left arm. */
 export function makeStance(rest, arm, joint, elbow) {
   const count = arm.length;
@@ -77,7 +89,7 @@ export function makeStance(rest, arm, joint, elbow) {
   const axis = [0, 1, 2].map(c => elbow[c] - joint[c]), long = Math.hypot(...axis);
   const hand = relaxed(rest, arm, elbow);
   /* belly and seat: how much of the rounder outline to draw, from 0 for a lean body to 1 and more.
-     thigh: how much larger the thigh is than about 62 cm, as a logarithm. full: the same against the hips. */
+     thigh and full: see taper. */
   return function stand(p, { belly = 1, seat = 1, thigh = 0, full = 0 } = {}) {
     for (let i = 0; i < count; i++) {
       const j = i * 3, x = rest[j], y = rest[j + 1], z = rest[j + 2], a = arm[i] / 255, trunk = 1 - a, side = x < 0 ? -1 : 1, ax = Math.abs(x);
@@ -103,8 +115,8 @@ export function makeStance(rest, arm, joint, elbow) {
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
       const slim = .035 * trunk * bell(y, 73, 10, 8);                           // the thigh tapers from under the seat
       p[j] -= side * (ax - 9 - Math.max(0, 88 - y) * .2) * slim; p[j + 2] -= z * slim;
-      if (thigh || full) {                                  // a large thigh is full down to the knee, and not only at its top
-        const more = trunk * (Math.max(.4 * thigh, .5 * full) * bell(y, 61, 10, 8) - .5 * thigh * bell(y, 83, 7, 4));
+      if (thigh || full) {
+        const more = trunk * taper(y, thigh, full);
         p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * more; p[j + 2] += (z - 2) * more;
       }
       // The legs come together: moved across, not turned, so that the feet stay flat.
