@@ -1,4 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
+import { makeStance, closeLegs } from "./stance.js";
 export const HEIGHT = 178;
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -84,13 +85,31 @@ export async function loadBody() {
     const m = morphs[name + (w < 0 ? "-" : "+")], k = sign * Math.abs(w) * head.unit;
     for (let i = 0; i < m.at.length; i++) for (let c = 0; c < 3; c++) p[m.at[i] * 3 + c] += k * m.by[i * 3 + c];
   };
-  const ring = (p, name) => tapeLoop(head.rings[name].map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
-  const around = (p, name) => length(ring(p, name));
+  let stand = null;                                 // made when first needed
+  const stance = (p, how) => {
+    if (!stand) {                                   // the arm tape is 52% of the way from the shoulder to the elbow
+      const loop = ring(rest, "arm_left"), at = [0, 1, 2].map(c => loop.reduce((t, q) => t + q[c], 0) / loop.length);
+      stand = makeStance(rest, arm, joint, at.map((v, c) => joint[c] + (v - joint[c]) / .52));
+    }
+    return stand(p, how);
+  };
+  // Standing upright, the thigh is measured lower: a level cut, about 70 cm over the floor once the body stands.
+  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) {
+    const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - 72.2, leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
+    for (let i = 0; i < f.length; i++) {
+      const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
+      if (leg(a) && leg(b) && at(a) * at(b) < 0) cut.set(a * 65536 + b, [a, b, at(a) / (at(a) - at(b))]);
+    }
+    head.rings[name + "_low"] = [...cut.values()];
+  }
+  const ring = (p, name, upright = false) => tapeLoop((upright && head.rings[name + "_low"] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
+  const around = (p, name, upright) => length(ring(p, name, upright));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null } = {}) {
-    const names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null } = {}) {
+    const around = (p, name) => length(ring(p, name, how)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
+    if (how) stance(p, how);
     const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
       const { fat = 0, muscle = 0 } = mix[n] || {};
       add(p, n, k * (1 - fat - muscle), sign); add(p, n + "_fat", k * fat, sign); add(p, n + "_muscle", k * muscle, sign);
@@ -138,6 +157,21 @@ export async function loadBody() {
       w[n] = Math.max(-6, Math.min(9, side * (goal[n] - none) / gain));
       put(n, w[n]);
     }
+    if (how) {                                      // closing the legs changes the thigh a little: take that off first
+      const open = p.slice(), limbs = names.filter(n => /^(thigh|calf)/.test(n));
+      for (let round = 0; ; round++) {
+        p.set(open);
+        if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the limbs
+        closeLegs(p, arm);
+        const off = limbs.map(n => [n, goal[n] - around(p, n)]);
+        if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
+        for (const [n, d] of off) {
+          const before = around(open, n), side = Math.sign(d);
+          add(open, n, side); const gain = around(open, n) - before; add(open, n, side, -1);
+          add(open, n, Math.max(-1, Math.min(1, side * d / gain)));
+        }
+      }
+    }
     return p;
   }
 
@@ -173,7 +207,7 @@ void main() {
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief; uniform float roll;   // style
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief; uniform float roll, seat;   // style
 varying vec3 N, R; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 float grain(vec3 q) {                               // smooth noise, 0 to 1
@@ -220,7 +254,9 @@ void main() {
   bool isEye = K.x > 1.5;
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
-  float shorts = smoothstep(68.2, 68.7, R.y) * (1. - smoothstep(97., 97.5, R.y)) * step(K.x, .5);
+  float legs = 68.2, seam = seat > 0. ? 1.3 : 2.;                             // where the shorts end
+  if (seat > 0.) { float q = abs(R.x) - 9.; legs = 82.2 - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., R.z); }
+  float shorts = smoothstep(legs, legs + .5, R.y) * (1. - smoothstep(97., 97.5, R.y)) * step(K.x, .5);
   vec3 c = mix(skin, cloth, shorts);
   if (look > 1.5) {                               // flat drawing with one shadow tone
     gl_FragColor = vec4(c * (dot(n, normalize(vec3(-.5, .35, .8))) > .3 ? 1. : .86), 1.); return;
@@ -239,15 +275,21 @@ void main() {
     g *= mix(1., .35, shorts);
     g = vec3(g.x * view.x + g.z * view.y, g.y, g.z * view.x - g.x * view.y); g -= dot(g, n) * n;
     float size = length(g); n = normalize(n - g * min(1., 1.1 / max(size, .001)));
+    if (seat > 0.) {                              // cloth softens the shade under the seat, and spans the cleft instead of following it
+      vec3 across = vec3(view.x, 0., -view.y);
+      n -= across * dot(n, across) * .65 * seat * shorts * smoothstep(0., -4., R.z) * line(R.x, 2.6) * smoothstep(85., 89., R.y);
+      n = normalize(vec3(n.x, n.y * (1. - .45 * seat * shorts), n.z));
+    }
     key = dot(n, normalize(vec3(-.55, .6, .6)));
     open *= clamp(1. + .35 * here, .7, 1.1);
     float trunk_ = step(K.x, .5);                 // shade under the hanging belly and under the seat
     float a_ = abs(R.x);
     open *= 1. - trunk_ * min(.5, .45 * roll) * line(R.y - 96.4, 2.) * smoothstep(-6., 3., R.z);
     open *= 1. - trunk_ * min(.3, .22 * roll) * (line(R.y - 107.2 - .014 * a_ * a_ - .25 * sin(R.x * .45 + 1.), .55) * smoothstep(.8, 2.2, a_) * smoothstep(13., 3., a_) * smoothstep(0., 5., R.z) + .6 * line(R.y - 109.6 - .4 * min(R.z + 2., 0.), .6) * smoothstep(10., 14., a_) * smoothstep(5., 0., R.z));
-    open = mix(open, max(open, .82), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
-    float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.)));       // the fold under the seat rises outwards
-    open *= 1. - trunk_ * min(.28, .02 + .3 * roll) * line(R.y - under_, .9) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
+    open = mix(open, max(open, .82 + .1 * seat), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
+    float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.))) - 1.5 * seat;       // the fold under the seat rises outwards
+    open *= 1. - trunk_ * min(.5, .02 + .3 * roll + .06 * seat) * line(R.y - under_, .9 + 1.2 * seat) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
+    open *= 1. - seat * trunk_ * (.16 * line(R.x, 1.) + .3 * line(R.x, 1.6) * smoothstep(91., 86., R.y)) * smoothstep(81., 85., R.y) * smoothstep(96., 92., R.y) * smoothstep(0., -4., R.z);   // between its two halves
   }
   open = mix(open, max(open, .55), smoothstep(150., 155., R.y));
   float x = abs(R.x);
@@ -277,8 +319,8 @@ void main() {
     c = mix(c, c * vec3(.90, .90, .92), front * smoothstep(eye.y - 5., eye.y - 7.5, R.y) * smoothstep(eye.y - 13., eye.y - 10.5, R.y) * .55 * (1. - lips));   // beard shadow
     foldy = fine - .5;
   } else if (!isEye) {
-    float band = smoothstep(94.3, 94.5, R.y), hem = smoothstep(70.3, 70.1, R.y);
-    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, abs(R.y - 94.3)) - .12 * smoothstep(.22, .0, abs(R.y - 70.2)) + .03 * hem;
+    float band = smoothstep(94.3, 94.5, R.y), hem = smoothstep(legs + seam + .1, legs + seam - .1, R.y);
+    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, abs(R.y - 94.3)) - .12 * smoothstep(.22, .0, abs(R.y - legs - seam)) + .03 * hem;
   }
   c = mix(c, vec3(.16, .12, .10) * (.85 + .4 * noise(R * vec3(9., 2.5, 9.))), max(hair * .88, brow * .75));
   if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
@@ -308,7 +350,7 @@ export function makeRenderer(canvas, body) {
     gl.attachShader(program, sh);
   }
   gl.linkProgram(program); gl.useProgram(program);
-  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), joint: at("joint") };
+  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), joint: at("joint") };
   const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
   const rest = buffer(body.rest), kind = buffer(body.kind);
   const triangles = buffer(body.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
@@ -328,7 +370,7 @@ export function makeRenderer(canvas, body) {
       gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const [skin, cloth] = [["--skin", "--cloth"], ["--tone", "--cloth"], ["--flat", "--flat2"]][style].map(rgb);
-      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0);
+      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0);
       for (const { turn, x, bare } of views) {
         const shift = 2 * x / W - 1;
         gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);

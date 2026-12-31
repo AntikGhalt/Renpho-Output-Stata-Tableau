@@ -11,7 +11,7 @@ export const FOLDS = {
 };
 
 /* size gives the cm of a site or fold. Returns the amounts of each form, and how much of a longer tape is fat or muscle. */
-export function bodyForm(size) {
+export function bodyForm(size, second = false) {
   const amounts = {}, mix = {}, soft = {}, strong = {};
   for (const [name, f] of Object.entries(FOLDS)) {
     const girth = f.sites.reduce((t, k) => t + size(k), 0) / f.sites.length, fold = size(name);
@@ -38,5 +38,8 @@ export function bodyForm(size) {
   // Lines of the muscles and the bones under thin skin, drawn with light only.
   const show = (part, k) => clamp(k * amounts[(part[0] === "b" ? "thin_" : "muscle_") + part.slice(1)] * Math.exp(-2 * soft[part.slice(1)]), 0, 1);
   const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), roll];
-  return { amounts, mix, relief, layer: loose };
+  // The Realistic model stands differently, and only a soft body gets the rounder belly.
+  const stance = second ? { belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
+  if (second) relief.push(1);                       // shade that shows the two halves of the seat
+  return { amounts, mix, relief, layer: loose, stance };
 }
