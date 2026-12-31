@@ -180,3 +180,56 @@ export function spanTop(p, guide, arm) {
     if (share) p[j + 2] += share * Math.max(0, depth(p[j + 1]) - .5 - p[j + 2]);
   }
 }
+
+/* Arms make room for the body. Seen from the side, body and arm are drawn on a grid of 1 cm; in each cell the outside of the
+   body is compared with the inside of the arm. Where they come too near, the arm opens at the shoulder, just as much as needed:
+   an arm that has room does not move. High on the upper arm, skin on skin is natural and may press in a little. */
+const FLOOR = 30, ROWS = 125, REAR = -35, COLS = 70, MOST = .7;
+const room = below => -99 + 96 * step(below, 8, 14) + 3.4 * step(below, 14, 38);       // cm between arm and body, by distance under the shoulder
+function draw(p, faces, side, outside) {
+  const grid = new Float32Array(ROWS * COLS).fill(outside ? -99 : 99), best = outside ? Math.max : Math.min;
+  for (let f = 0; f < faces.length; f += 3) {
+    const [a, b, c] = [faces[f] * 3, faces[f + 1] * 3, faces[f + 2] * 3];
+    const ay = p[a + 1] - FLOOR, az = p[a + 2] - REAR, by = p[b + 1] - FLOOR, bz = p[b + 2] - REAR, cy = p[c + 1] - FLOOR, cz = p[c + 2] - REAR;
+    const area = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+    if (Math.abs(area) < 1e-6) continue;
+    for (let y = Math.max(0, Math.ceil(Math.min(ay, by, cy))); y <= Math.min(ROWS - 1, Math.max(ay, by, cy)); y++) for (let z = Math.max(0, Math.ceil(Math.min(az, bz, cz))); z <= Math.min(COLS - 1, Math.max(az, bz, cz)); z++) {
+      const v = ((y - ay) * (cz - az) - (z - az) * (cy - ay)) / area, w = ((by - ay) * (z - az) - (bz - az) * (y - ay)) / area;
+      if (v < 0 || w < 0 || v + w > 1) continue;
+      const k = y * COLS + z; grid[k] = best(grid[k], side * (p[a] * (1 - v - w) + p[b] * v + p[c] * w));
+    }
+  }
+  return grid;
+}
+export function makeRoom(rest, arm, index) {
+  const parts = [1, -1].map(side => {
+    const own = [], body = [], shoulder = [], all = [];
+    for (let i = 0; i < index.length; i += 3) {
+      const t = [index[i], index[i + 1], index[i + 2]];
+      if (!t.every(v => rest[v * 3] * side > -.5)) continue;
+      if (t.every(v => arm[v] > 230)) own.push(...t); else if (t.every(v => arm[v] < 25)) body.push(...t);
+    }
+    for (let i = 0; i < arm.length; i++) if (rest[i * 3] * side > 0 && arm[i]) { all.push(i); if (arm[i] > 64 && arm[i] < 192) shoulder.push(i); }
+    return { side, own, body, shoulder, all };
+  });
+  return p => parts.map(({ side, own, body, shoulder, all }) => {
+    const c = [0, 1].map(k => shoulder.reduce((t, i) => t + p[i * 3 + k], 0) / shoulder.length), trunk = draw(p, body, side, true);
+    let open = 0;
+    for (let round = 0; round < 6; round++) {
+      const inner = draw(p, own, side, false);
+      let by = 0;
+      for (let y = 0; y < ROWS; y++) {
+        const below = c[1] - y - FLOOR, gap = room(below);
+        if (below > 8) for (let z = 0; z < COLS; z++) { const k = y * COLS + z; if (trunk[k] > -99 && inner[k] < 99) by = Math.max(by, (trunk[k] + gap - inner[k]) / below); }
+      }
+      by = Math.min(by, MOST - open);
+      if (by < .001) break;
+      open += by;
+      for (const i of all) {
+        const j = i * 3, turn = side * by * arm[i] / 255, s = Math.sin(turn), k = Math.cos(turn), x = p[j] - c[0], y = p[j + 1] - c[1];
+        p[j] = c[0] + x * k - y * s; p[j + 1] = c[1] + x * s + y * k;
+      }
+    }
+    return open;
+  });
+}
