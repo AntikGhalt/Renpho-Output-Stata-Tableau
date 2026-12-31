@@ -115,12 +115,18 @@ def test_old_ways_of_measuring_shoulders_are_converted():
 
 def test_skinfolds_join_the_closest_tape_session():
     girths = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:35", "2027-02-01 08:00"]), "waist": [95.5, 94.0],
-                           "custom": [95.9, 95.0], "custom_1": [np.nan, 2.85], "custom_2": [np.nan, 1.6]})
+                           "custom": [95.9, 95.0], "custom_2": [np.nan, 2.4], "custom_3": [np.nan, 2.85], "custom_4": [np.nan, 1.6]})
     typed = pd.DataFrame({"date": pd.to_datetime(["2026-12-29"]), "abdomen": [3.0], "arm": [1.7], "thigh": [3.3], "source": ["measured"]})
     out = build.folds(girths, typed)
     assert out["abdomen"] == [["2026-12-28", 3.0, "measured", "2026-12-29"], ["2027-02-01", 2.85, "measured", "2027-02-01"]]
-    assert out["thigh"] == [["2026-12-28", 3.3, "measured", "2026-12-29"]]
+    assert out["thigh"] == [["2026-12-28", 3.3, "measured", "2026-12-29"], ["2027-02-01", 2.4, "measured", "2027-02-01"]]
+    assert out["arm"][-1] == ["2027-02-01", 1.6, "measured", "2027-02-01"]
     assert set(build.tape(girths)) == {"waist", "high_hip"}
+    # The same when the server's numbers are one behind the app's, or when it has the high hip as "custom 1".
+    behind = girths.rename(columns={"custom_2": "custom_1", "custom_3": "custom_2", "custom_4": "custom_3"})
+    for other in (behind, girths.rename(columns={"custom": "custom_1"})):
+        assert build.folds(other, typed) == out
+        assert build.tape(other) == build.tape(girths)
 
 
 def test_smooth_line_follows_the_trend_and_not_the_noise():

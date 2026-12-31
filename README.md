@@ -12,7 +12,7 @@ still in this repository's history.
 |---|---|
 | `data/renpho.csv` | One row per weigh-in |
 | `data/google_fit.csv` | Lowest weight per day before the scale |
-| `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`. Add a row for each new session |
+| `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`; `note` is free text. Add a row for each new session |
 | `data/profile.json` | Sex and height, for the 3D body: see [below](#sex-and-height) |
 | `data/reading.json` | Bulk, cut and stable periods read by Claude, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |
 | `data/inbox/` | Drop an app export here to add it by hand |
@@ -31,8 +31,8 @@ Actions: `RENPHO_EMAIL` and `RENPHO_PASSWORD`.
 Renpho allows one session per account, so every download signs the phone app
 out. That is why the job runs once a week.
 
-In the Renpho app, "Custom" is the high hip. Skinfolds saved as Custom 1
-(abdomen), Custom 2 (arm) and Custom 3 (thigh) are read from there too.
+In the Renpho app, Custom 1 is the high hip. Skinfolds saved as Custom 2
+(thigh), Custom 3 (abdomen) and Custom 4 (arm) are read from there too.
 
 ## Sex and height
 
@@ -51,7 +51,7 @@ yourself; `"locked": true` stops the download from changing it:
 
 To use this repository for somebody else, also replace the files in `data/`.
 The body appears once every tape site was measured at least once, high hip
-("Custom") included.
+(Custom 1) included.
 
 ## The AI reading
 
