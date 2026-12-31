@@ -117,15 +117,21 @@ export async function loadBody(sex = "male") {
     stand ??= makeStance(rest, arm, joint, elbow(), guide, woman);
     return stand(p, how);
   };
+  // A level line around the body, as places on the edges it cuts.
+  const cutAt = (at, inside) => {
+    const cut = new Map(), f = view(Uint16Array, head.faces);
+    for (let i = 0; i < f.length; i++) {
+      const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
+      if (inside(a) && inside(b) && at(a) * at(b) < 0) cut.set(a * 65536 + b, [a, b, at(a) / (at(a) - at(b))]);
+    }
+    return [...cut.values()];
+  };
+  // A man's waist is measured about 2.5 cm over the navel, under the ribs. (A woman's, in the file, is at the narrowest level.)
+  if (!woman) head.rings.waist = cutAt(i => rest[i * 3 + 1] - 110, i => arm[i] < 102);
   // Where the thigh is really measured: about 73 cm over the floor. "upright" is a level cut that gets there once
   // the body stands; "apart" is for the model with its legs apart, square to the leg, and a little higher on a woman, whose legs start lower. Her standing level is just under her shorts.
   for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", woman ? 74.6 : 76.4, 0], ["apart", woman ? 76 : 73, .17]]) {
-    const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - height - tilt * (rest[i * 3] * side - 13), leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
-    for (let i = 0; i < f.length; i++) {
-      const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
-      if (leg(a) && leg(b) && at(a) * at(b) < 0) cut.set(a * 65536 + b, [a, b, at(a) / (at(a) - at(b))]);
-    }
-    head.rings[name + "_" + pose] = [...cut.values()];
+    head.rings[name + "_" + pose] = cutAt(i => rest[i * 3 + 1] - height - tilt * (rest[i * 3] * side - 13), i => arm[i] < 50 && rest[i * 3] * side > 0);
   }
   const ring = (p, name, pose) => tapeLoop((head.rings[name + "_" + pose] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
   const around = (p, name, pose) => length(ring(p, name, pose));
