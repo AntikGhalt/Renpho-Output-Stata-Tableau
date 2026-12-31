@@ -38,7 +38,8 @@ export function bodyForm(size, second = false, sex = "male") {
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
   amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
-  const hung = woman ? clamp((wide - .08) / .2, 0, 1) * clamp(2 * soft.belly - .6, 0, 1) : 0;       // a large belly of a woman is round more than folded: see drape
+  const hung = clamp((wide - .08) / .2, 0, 1) * clamp(2 * soft.belly - .6, 0, 1);       // a large belly is round more than folded: see drape and round
+  if (!woman) amounts.roll *= 1 - .45 * hung;
   if (woman) { amounts.roll *= 1 - .65 * hung; amounts.flank *= 1.9 - .8 * hung; amounts.muscle_arm *= .6; amounts.breast *= .6; }
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1) * (woman ? 1.4 : 1); amounts.thin_face = .8 * amounts.thin_belly;
