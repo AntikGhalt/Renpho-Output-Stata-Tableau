@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop, flatten, makeRoom } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten, makeRoom, makeLimbs, smoothSides } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -89,13 +89,14 @@ export async function loadBody(sex = "male") {
     const m = morphs[name + (w < 0 ? "-" : "+")], k = sign * Math.abs(w) * head.unit;
     for (let i = 0; i < m.at.length; i++) for (let c = 0; c < 3; c++) p[m.at[i] * 3 + c] += k * m.by[i * 3 + c];
   };
-  const clear = makeRoom(rest, arm, triangles(view(Uint16Array, head.faces)));
-  let stand = null;                                 // made when first needed
+  const solid = triangles(view(Uint16Array, head.faces)), clear = makeRoom(rest, arm, solid);
+  let limbs = null, stand = null;                                 // made when first needed
+  const elbow = () => {                             // the arm tape is 52% of the way from the shoulder to the elbow
+    const loop = ring(rest, "arm_left"), at = [0, 1, 2].map(c => loop.reduce((t, q) => t + q[c], 0) / loop.length);
+    return at.map((v, c) => joint[c] + (v - joint[c]) / .52);
+  };
   const stance = (p, how) => {
-    if (!stand) {                                   // the arm tape is 52% of the way from the shoulder to the elbow
-      const loop = ring(rest, "arm_left"), at = [0, 1, 2].map(c => loop.reduce((t, q) => t + q[c], 0) / loop.length);
-      stand = makeStance(rest, arm, joint, at.map((v, c) => joint[c] + (v - joint[c]) / .52), guide, woman);
-    }
+    stand ??= makeStance(rest, arm, joint, elbow(), guide, woman);
     return stand(p, how);
   };
   // Where the thigh is really measured: about 73 cm over the floor. "upright" is a level cut that gets there once
@@ -112,7 +113,7 @@ export async function loadBody(sex = "male") {
   const around = (p, name, pose) => length(ring(p, name, pose));
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null } = {}) {
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0 } = {}) {
     const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
     if (how) stance(p, how); else if (large) taperLegs(p, rest, arm, large);
@@ -181,12 +182,15 @@ export async function loadBody(sex = "male") {
     }
     else if (woman && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide); level(); }      // no groove in the front of her shorts
     if (woman) spanTop(p, guide, arm);
-    const high = names.filter(n => n === "shoulders" || n === "chest"), before = high.map(n => around(p, n));
-    p.open = clear(p);                              // how far each arm opened, left and right, in radians
-    if (Math.max(...p.open)) for (let round = 0; round < 3; round++) high.forEach((n, k) => {          // the opened arms change these tapes a little: put that back
+    const high = names.filter(n => /^(shoulders|chest|arm)/.test(n)), before = high.map(n => around(p, n));
+    if (brawn) { limbs ??= makeLimbs(rest, arm, joint, elbow(), solid); limbs.shape(p, brawn); smoothSides(p, guide, arm, brawn, woman ? 119 : 112); if (belt) level(); }
+    p.open = clear(p, 1 - brawn);
+    if (brawn && Math.max(...p.open)) { limbs.hang(p, p.open.map(a => .6 * brawn * a)); const more = clear(p, 1 - brawn); p.open = p.open.map((a, i) => a + more[i]); }                              // how far each arm opened, left and right, in radians
+    if (brawn || Math.max(...p.open)) for (let round = 0; round < 3; round++) high.forEach((n, k) => {          // the opened arms change these tapes a little: put that back
       const now = around(p, n), off = before[k] - now, side = off < 0 ? -1 : 1;
       put(n, side); const gain = Math.abs(around(p, n) - now); put(n, side, -1);
       if (gain) put(n, side * Math.min(1, Math.abs(off) / gain));
+      if (brawn && belt && k === high.length - 1) level();
     });
     return p;
   }

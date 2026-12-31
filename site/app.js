@@ -11,7 +11,7 @@ const MEASURES = [
   ["month_min", "Month minimum", 2, "Lowest of all weights recorded in the month."],
   ["day_min", "Day minimum", 6, "Lowest morning weight of the day."],
   ["week_min", "Week minimum", 5, "Lowest morning weight of the week."],
-  ["eight_weeks", "8-week mean", 7, "Average of the weekly minimums in consecutive blocks of eight weeks."],
+  ["eight_weeks", "8-week mean", 9, "Average of the weekly minimums in consecutive blocks of eight weeks."],
   ["season_mean", "Season mean", 8, "Average of the adjusted month means in each calendar quarter."],
   ["month_plain", "Month mean (all)", 4, "Average of all weights recorded in the month, also the extra and evening ones. Unlike the measures based on minimums, it does not fall when weigh-ins become more frequent."],
 ];
@@ -56,11 +56,15 @@ function tapeSetup() {
 
 function tapeDraw() {
   if ($("tape").hidden) return;
-  if (body) $("view").replaceChildren(...[["part", "One body part"], ["body", "Whole body"]].map(([id, name]) => toggle(name, view === id, () => { view = id; tapeDraw(); })));
+  if (body) $("view").replaceChildren(...[["part", "One body part"], ["body", "Whole body"]].map(([id, name]) => {
+    const b = toggle(name, view === id, () => { view = id; tapeDraw(); });
+    if (id === "part") b.replaceChildren("One ", el("span", { class: "more" }, "body "), "part");   // shorter on a phone
+    return b;
+  }));
   const whole = view === "body";
   $("partview").hidden = whole; $("bodyview").hidden = $("bodytools").hidden = !whole;
   for (const node of document.querySelectorAll(".bodypick")) node.hidden = !whole;
-  $("parttitle").textContent = whole ? "Whole body" : "One body part over time";
+  $("parttitle").replaceChildren(...(whole ? ["Whole body"] : ["One body part", el("span", { class: "more" }, " over time")]));
   $("partsub").textContent = whole ? "Values in cm." : "All tape sessions. Values in cm.";
   $("partnote").textContent = part === "Shoulders" && data.girths.shoulders_old ? "Values before December 2026 are estimates, converted from the old way of measuring." : "";
   if (whole) { body.draw(); return; }
