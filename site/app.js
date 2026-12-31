@@ -19,7 +19,7 @@ const PARTS = [
   ["Neck", ["neck"]], ["Shoulders", ["shoulders"]], ["Chest", ["chest"]], ["Waist", ["waist"]],
   ["Abdomen", ["abdomen"]], ["Hips", ["hips"]], ["Arms", ["arm", "arm_left", "arm_right"]],
   ["Thighs", ["thigh", "thigh_left", "thigh_right"]], ["Calves", ["calf", "calf_left", "calf_right"]],
-  ["High hip", ["high_hip"]], ...["custom_4", "custom_5"].map(c => [siteName(c), [c]]),
+  ["High hip", ["high_hip"]], [siteName("custom_5"), ["custom_5"]],
 ];
 const BASIC = ["month_max", "month_mean", "month_min"];
 const FITS = [
@@ -30,7 +30,7 @@ const FITS = [
 const TERMS = [
   ["bulk", "Bulk and cut", "Derivative: consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points. AI reading: periods read by Claude from the weekly minimums, where a bulk or a cut moves weight by at least 2 kg."],
   ["stable", "Stable", "Only in the AI reading: at least two months in which weight may swing but keeps no lasting direction."],
-  ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom\"."],
+  ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom 1\"."],
   ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
 ];

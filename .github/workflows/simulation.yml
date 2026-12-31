@@ -1,0 +1,50 @@
+name: Update the simulated woman
+
+# The branch claude/simulated-woman shows the site with invented measurements.
+# This gives it the newest version of main after each change. It never touches main.
+on:
+  push:
+    branches: [main]
+  workflow_run:                       # commits made by these jobs start no "push" job
+    workflows: ["Update measurements", "Place AI reading"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: simulated-woman
+
+env:
+  BRANCH: claude/simulated-woman
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Take main and put the invented measurements on it
+        run: |
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          git read-tree -u --reset origin/main
+          # A job may not change workflow files, so the branch keeps its own.
+          git rm -rq --cached .github && rm -rf .github
+          git checkout "origin/$BRANCH" -- .github tools/simulate_woman.py
+          python tools/simulate_woman.py
+          python -m pipeline.update
+          git add -A
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Take in main $(git rev-parse --short origin/main)"
+          git push origin "$BRANCH"

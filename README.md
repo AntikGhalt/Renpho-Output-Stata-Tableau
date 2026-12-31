@@ -31,8 +31,8 @@ Actions: `RENPHO_EMAIL` and `RENPHO_PASSWORD`.
 Renpho allows one session per account, so every download signs the phone app
 out. That is why the job runs once a week.
 
-In the Renpho app, "Custom" is the high hip. Skinfolds saved as Custom 1
-(abdomen), Custom 2 (arm) and Custom 3 (thigh) are read from there too.
+In the Renpho app, Custom 1 is the high hip. Skinfolds saved as Custom 2
+(thigh), Custom 3 (abdomen) and Custom 4 (arm) are read from there too.
 
 ## Sex and height
 
@@ -51,7 +51,7 @@ yourself; `"locked": true` stops the download from changing it:
 
 To use this repository for somebody else, also replace the files in `data/`.
 The body appears once every tape site was measured at least once, high hip
-("Custom") included.
+(Custom 1) included.
 
 ## The AI reading
 

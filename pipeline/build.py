@@ -40,28 +40,44 @@ def tape(girths):
         days["shoulders_old"] = days["shoulders"].where(old)
         factor = days["shoulders"].lt(53).map({True: STRAIGHT, False: ROUNDED})
         days["shoulders"] = days["shoulders"].where(~old, (days["shoulders"] * factor).round())
-    # Paolo's "Custom" site lies under the abdomen and over the buttocks.
+    days = days.drop(columns=list(fold_columns(girths)), errors="ignore")
+    # Custom 1 in the app is the high hip: under the abdomen, over the buttocks.
+    if "custom_1" in days:
+        first = days.pop("custom_1")
+        days["custom"] = days["custom"].fillna(first) if "custom" in days else first
     days = days.rename(columns={"custom": "high_hip"})
-    days = days.drop(columns=[c for c in days if c in FOLDS])
     out = {site: _points(days, "date", site) for site in days.columns[1:]}
     return {site: points for site, points in out.items() if points}
 
 
-FOLDS = {"custom_1": "abdomen", "custom_2": "arm", "custom_3": "thigh"}
+FOLDS = ["thigh", "abdomen", "arm"]                     # Custom 2, 3 and 4 in the app
+THICKEST = 12                                           # cm; a larger custom value is a tape measurement
+
+
+def fold_columns(girths):
+    """Our column of each skinfold: {column: site}.
+
+    The server has the fields "custom" and "custom 1" to "custom 5", and the app
+    may count its Custom 1 from either. So when "custom 1" holds a skinfold, the
+    server is one behind the app.
+    """
+    first = 1 if "custom_1" in girths and girths["custom_1"].between(0, THICKEST, inclusive="neither").any() else 2
+    return {f"custom_{first + i}": site for i, site in enumerate(FOLDS)}
 
 
 def folds(girths, typed):
     """Skinfold thickness by site: {site: [[session, cm, source, day taken]]}.
 
     Values come from data/thickness.csv, and from the app when they are saved
-    there as Custom 1, 2 and 3. Each belongs to the closest tape session within
+    there as Custom 2, 3 and 4. Each belongs to the closest tape session within
     a month, because the thickness and the tape are read together.
     """
-    rows = [(r.date, site, getattr(r, site), r.source) for r in typed.itertuples() for site in FOLDS.values()]
-    for column, site in FOLDS.items():
+    rows = [(r.date, site, getattr(r, site), r.source) for r in typed.itertuples() for site in FOLDS]
+    columns = fold_columns(girths)
+    for column, site in columns.items():
         if column in girths:
-            rows += [(d.normalize(), site, v, "measured") for d, v in zip(girths["datetime"], girths[column]) if 0 < v < 12]
-    tape_days = girths.loc[girths[[c for c in girths if c != "datetime" and c not in FOLDS]].notna().any(axis=1), "datetime"]
+            rows += [(d.normalize(), site, v, "measured") for d, v in zip(girths["datetime"], girths[column]) if 0 < v < THICKEST]
+    tape_days = girths.loc[girths[[c for c in girths if c != "datetime" and c not in columns]].notna().any(axis=1), "datetime"]
     sessions = sorted(set(tape_days.dt.normalize()))
     out = {}
     for day, site, value, source in sorted(rows, key=lambda r: r[0]):
