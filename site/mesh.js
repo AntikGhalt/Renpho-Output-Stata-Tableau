@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop, flatten, makeRoom, makeLimbs, smoothSides } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, fillThroat, makeRoom, makeLimbs, smoothSides } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -85,6 +85,20 @@ export async function loadBody(sex = "male") {
   for (let i = head.eyes; i < hair; i++) if (rest[i * 3] > 0) for (let c = 0; c < 2; c++) gaze[c] += rest[i * 3 + c] / eyes * 2;
   const morphs = Object.fromEntries(Object.entries(head.morphs).map(([k, m]) => [k, { at: view(Uint16Array, m.at), by: view(Int16Array, m.by) }]));
 
+  /* A neck that grows by fat: full under the chin and in front, softer at the sides, little behind, where the muscle is. */
+  const softNeck = { at: [], by: [] }, chin = { at: [], by: [] }, bell = (v, at, down, up) => Math.exp(-(((v - at) / (v < at ? down : up)) ** 2));
+  for (let i = 0; i < head.eyes; i++) {
+    const [x, y, z] = guide.subarray(i * 3, i * 3 + 3), ax = Math.abs(x);
+    if (arm[i] > 40 || y < 138 || y > 170) continue;
+    const far = Math.hypot(x, z - 2.5) || 1, turn = Math.atan2(ax, z - 2.5) * 180 / Math.PI;
+    const out = 1.15 * bell(y, 151, 7, 3.4) * bell(turn, 0, 1, 62) + .85 * bell(y, 152.5, 5, 6) * bell(turn, 90, 38, 38) + .45 * bell(y, 153, 5, 5) * bell(turn, 180, 48, 1);
+    const near = 1 - Math.max(0, Math.min(1, (far - 8.5) / 3.5)), push = (m, ...by) => { m.at.push(i); m.by.push(...by.map(v => v / head.unit)); };
+    if (out * near > .01) push(softNeck, x / far * out * near, 0, (z - 2.5) / far * out * near);
+    const sag = bell(y, 154.2, 3.2, 2) * bell(z, 9.5, 4, 3.2) * bell(ax, 0, 1, 6), cheek = bell(y, 157.5, 3.5, 4) * bell(turn, 52, 18, 26);   // the soft part between chin and throat, and the lower cheeks
+    if (sag + cheek > .01) push(chin, x / far * (.5 * sag + 1.2 * cheek), -1.5 * sag - .3 * cheek, .5 * sag + .25 * cheek);
+  }
+  morphs["chin+"] = chin; morphs["neck_fat+"] = softNeck; morphs["neck_fat-"] = { at: softNeck.at, by: softNeck.by.map(v => -v) };
+
   const trunk = Float32Array.from({ length: count }, (_, i) => 1 - Math.min(1, arm[i] / 90));
 
   const add = (p, name, w, sign = 1) => {           // sign -1 takes the same morph away
@@ -143,7 +157,7 @@ export async function loadBody(sex = "male") {
   };
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0 } = {}) {
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0, hung = 0 } = {}) {
     const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
     if (how) stance(p, how); else if (large) taperLegs(p, rest, arm, large);
@@ -211,6 +225,13 @@ export async function loadBody(sex = "male") {
       }
     }
     else if (woman && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide); level(); }      // no groove in the front of her shorts
+    if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) drape(p, arm, guide, hung); level(); }
+    if (mix.neck?.fat && goal.neck) {
+      fillThroat(p, arm, guide, mix.neck.fat);
+      const now = around(p, "neck"), side = goal.neck < now ? -1 : 1;
+      put("neck", side); const gain = Math.abs(around(p, "neck") - now); put("neck", side, -1);
+      if (gain) put("neck", side * Math.min(4, Math.abs(goal.neck - now) / gain));
+    }
     if (woman) spanTop(p, guide, arm);
     const high = names.filter(n => /^(shoulders|chest|arm)/.test(n)), before = high.map(n => around(p, n));
     if (brawn) { limbs ??= makeLimbs(rest, arm, joint, elbow(), solid); limbs.shape(p, brawn); smoothSides(p, guide, arm, brawn, woman ? 119 : 112); if (belt) level(); }

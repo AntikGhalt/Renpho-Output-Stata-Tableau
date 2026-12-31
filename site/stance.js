@@ -163,11 +163,54 @@ export function flatten(p, arm, model, grown = 0) {
   }
   for (let i = 0; i < n; i++) { const [x, y, z] = p.subarray(i * 3, i * 3 + 3), ax = Math.abs(x); if (arm[i] < 20 && model[i * 3 + 2] > 3 && y > 80 && y < 108 && ax > 2.6 && ax < 4.8) beside.push([y, z]); }
   if (!beside.length) return;
-  const depth = y => { let t = 0, w = 0, ty = 0, yy = 0, yz = 0; for (const [a, z] of beside) { const d = a - y, g = Math.exp(-d * d / 4); w += g; t += g * z; ty += g * d; yy += g * d * d; yz += g * d * z; } return (yy * t - ty * yz) / (w * yy - ty * ty); };   // a straight line through the points near this height
+  const depth = y => { let t = 0, w = 0, ty = 0, yy = 0, yz = 0; for (const [a, z] of beside) { const d = a - y, g = Math.exp(-d * d / 4); w += g; t += g * z; ty += g * d; yy += g * d * d; yz += g * d * z; } const m = ty / w, v = yy / w - m * m; return w > 1e-3 ? t / w - m * (yz / w - m * t / w) / Math.max(v, .5) : NaN; };   // a straight line through the points near this height; none where there are no points
   const top = 98 - 6 * step(grown, .04, .14);       // a belly that has grown hangs over the shorts: it keeps its own curve
   for (let i = 0; i < n; i++) {
     const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, top + 6, top) : 0;
-    if (share) p[j + 2] += share * Math.max(-6, Math.min(6, depth(y) - z));
+    if (!share) continue;
+    const by = depth(y) - z;
+    if (by === by) p[j + 2] += share * Math.max(-6, Math.min(6, by));
+  }
+}
+
+/* A large soft belly is round, and the shorts are stretched from it to the thighs: seen from the side, no hollow between them.
+   The front is drawn as a map of depths, and at each distance from the middle its outline is replaced by the tightest one without hollows. */
+export function drape(p, arm, model, much) {
+  for (let i = 0; i < arm.length; i++) {            // rounder: more depth in front, the tape then takes it from the width
+    const j = i * 3; if (arm[i] < 20 && model[j + 2] > 0) p[j + 2] += 5 * much * step(model[j + 2], 0, 6) * bell(p[j], 0, 15, 15) * bell(p[j + 1], 101, 11, 13);
+  }
+  tighten(p, arm, model, 80, 121, 20, (ax, y, z) => much * step(ax, 20, 11) * step(y, 80, 86) * step(y, 121, 114) * (.95 - .3 * step(y, 98, 106)) * step(z, 3, 6));
+}
+
+/* The same under the chin: fat fills the corner between chin and throat. */
+export function fillThroat(p, arm, model, much) {
+  tighten(p, arm, model, 141, 158, 9, (ax, y, z) => .55 * much * step(ax, 8, 2) * step(y, 141, 147) * step(y, 156.5, 153) * step(z, 4, 7));
+}
+
+function tighten(p, arm, model, LOW, HIGH, WIDE, part) {
+  const ROWS = HIGH - LOW + 1, n = arm.length, own = [], map = [];
+  for (let i = 0; i < n; i++) { const j = i * 3; if (arm[i] < 20 && model[j + 2] > 3 && p[j + 1] > LOW - 5 && p[j + 1] < HIGH + 5 && Math.abs(p[j]) < WIDE + 4) own.push(i); }
+  for (let x = 0; x <= WIDE; x++) {
+    const line = Array.from({ length: ROWS }, (_, k) => {
+      let t = 0, w = 1e-9;
+      for (const i of own) { const a = Math.abs(p[i * 3]) - x, b = p[i * 3 + 1] - LOW - k; if (Math.abs(a) > 5 || Math.abs(b) > 5) continue; const g = Math.exp(-(a * a + b * b) / 4); t += g * p[i * 3 + 2]; w += g; }
+      return w > 1e-6 ? t / w : null;
+    });
+    const hull = [];
+    line.forEach((z, k) => {
+      if (z == null) return;
+      while (hull.length > 1) { const [a, u] = hull.at(-2), [b, v] = hull.at(-1); if ((v - u) * (k - b) > (z - v) * (b - a)) break; hull.pop(); }
+      hull.push([k, z]);
+    });
+    const tight = line.map((_, k) => { let i = 0; while (i < hull.length - 2 && hull[i + 1][0] < k) i++; const [a, u] = hull[i], [b, v] = hull[i + 1] || hull[i]; return b > a ? u + (v - u) * Math.max(0, Math.min(1, (k - a) / (b - a))) : u; });
+    map.push(tight.map((_, k) => { let t = 0, w = 0; for (let d = -6; d <= 6; d++) { const g = Math.exp(-d * d / 12); t += g * tight[Math.max(0, Math.min(ROWS - 1, k + d))]; w += g; } return t / w; }));
+  }
+  for (const i of own) {
+    const j = i * 3, ax = Math.abs(p[j]), y = p[j + 1], share = part(ax, y, model[j + 2]);
+    if (!share) continue;
+    const a = Math.min(WIDE - .001, ax), b = Math.max(0, Math.min(ROWS - 1.001, y - LOW)), u = Math.floor(a), v = Math.floor(b), s = a - u, t = b - v;
+    const to = (map[u][v] * (1 - s) + map[u + 1][v] * s) * (1 - t) + (map[u][v + 1] * (1 - s) + map[u + 1][v + 1] * s) * t;
+    p[j + 2] += share * (to - p[j + 2]);
   }
 }
 
