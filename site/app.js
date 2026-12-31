@@ -30,7 +30,7 @@ const FITS = [
 const TERMS = [
   ["bulk", "Bulk and cut", "Derivative: consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points. AI reading: periods read by Claude from the weekly minimums, where a bulk or a cut moves weight by at least 2 kg."],
   ["stable", "Stable", "Only in the AI reading: at least two months in which weight may swing but keeps no lasting direction."],
-  ["points", "Values on the chart", "Weight over time and the comparison of two periods write only some values, always of real points. First the main highs and lows: a swing counts when it is at least 2 kg, or 1 kg when the chart shows a small range, and the largest swings choose their place first. Then every part of the chart that is still empty gets a value, from any of the lines, so that calm periods have one too. With several lines the highs and the lows each cover the whole chart, and where lines run close together only the highest high and the lowest low have a value."],
+  ["points", "Values on the chart", "Weight over time and the comparison of two periods write only some values, always of real points. First the main highs and lows: a swing counts when it is at least 2 kg, or 1 kg when the chart shows a small range, and the largest swings choose their place first. Then every part of the chart that is still empty gets a value, from any of the lines, so that calm periods have one too. With several lines the highs and the lows each cover the whole chart, and where lines run close together only the highest high and the lowest low have a value. A model always shows its value where the forecast starts. One body part has few sessions, so it shows all values that fit."],
   ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom 1\"."],
   ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
@@ -75,7 +75,7 @@ function tapeDraw() {
   const lines = parts.find(p => p[0] === part)[1].filter(k => data.girths[k])
     .map((k, i) => ({ name: siteName(k), color: `var(--s${i + 1})`, points: data.girths[k].map(p => [ms(p[0]), p[1]]) }));
   $("partkey").replaceChildren(...(lines.length > 1 ? lines.map(l => el("span", { class: "item" }, el("span", { class: "key", style: `--c:${l.color}` }), l.name)) : []));
-  lineChart($("part"), lines, { height: room($("part"), 260), value: v => v.toFixed(1), when: day, dots: true, label: `${part} in cm` });
+  lineChart($("part"), lines, { height: room($("part"), 260), value: v => v.toFixed(1), when: day, dots: true, main: true, every: true, label: `${part} in cm` });
 }
 
 function tiles() {
@@ -277,7 +277,7 @@ function drawPeriod() {
   const key = [from, to, months, ...shown].join(); if (key !== held || !then) { hold = null; held = key; }
   hold = lineChart($("weight"), [...(then ? fits.filter(f => f[0] !== "smooth").map(([id, name, color, dash]) => ({ name, color, dash, faint: true, points: (id === "model" ? monthly : cut)(fitted(id)) })) : []),
     ...picked.map(([id, name, slot]) => ({ name, color: `var(--s${slot})`, points: (id.startsWith("month") ? monthly : cut)(data.series[id]) })),
-    ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id),
+    ...fits.map(([id, name, color, dash]) => ({ name, color, dash, quiet: picked.length > 0, next: id === "smooth" ? [] : next(id), begins: open && id !== "smooth",
       points: (id === "model" ? monthly : cut)(known(id)) }))],
     { height: room($("weight"), 340), until: open && months ? edge : 0, hold, main: true,
       mark: later && dated ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",

@@ -107,7 +107,7 @@ export function lineChart(host, lines, opt) {
   const lo = Math.min(Math.min(...vals) - pad, opt.hold?.lo ?? Infinity), hi = Math.max(Math.max(...vals) + pad, opt.hold?.hi ?? -Infinity);
   const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
   // Several last values stand beside their points, so that they do not cover the lines; a single one stands over its point.
-  const f = frame(host, opt.height, lo, hi, x0, x1, opt.label, opt.main && lines.filter(l => later ? l.next?.length : !l.quiet).length > 1 ? 38 : 12);
+  const f = frame(host, opt.height, lo, hi, x0, x1, opt.label, opt.main && (later || lines.filter(l => !l.quiet).length > 1) ? 38 : 12);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [], over = [], taken = [];                      // the places of the values written on the chart
@@ -137,7 +137,7 @@ export function lineChart(host, lines, opt) {
     if (opt.dots) for (const q of l.points.slice(0, -1)) f.svg.append(s("circle", { cx: f.x(q[0]), cy: f.y(q[1]), r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     f.svg.append(s("circle", { cx: f.x(p[0]), cy, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }));
     if (!later && ends.every(e => Math.abs(e - cy) > 13)) {
-      ends.push(cy);
+      ends.push(cy); l.ended = true;
       endText(f.x(p[0]), cy, 8, opt.value(p[1]));
     }
   }
@@ -211,7 +211,25 @@ function mainPoints(f, lines, all, taken, opt, range) {
     f.svg.append(s("circle", { cx: x, cy: y, r: 3, fill: p.l.color }), s("text", { x: cx, y: t + 10, "text-anchor": "middle", class: "main strong" }, text));
     return true;
   };
+  // The value of a model on the day its forecast starts is always there, beside the line that can be dragged.
+  if (opt.mark) for (const l of all.filter(l => l.begins && !l.faint)) {
+    const p = l.points.at(-1), [x, y] = at(p), text = opt.value(p[1]), w = text.length * 7, line = f.x(opt.mark.at);
+    const spots = [-6, 6, -16, 16, -28, 28, -40, 40].flatMap(d => [Math.min(x, line) - 7 - w, Math.max(x, line) + 7].map(l => [l, y + d - 5.5, l + w, y + d + 5.5]));
+    const k = [[ways, 3], [[], 3], [[], 0]].map(([w, apart]) => free(spots, taken, w, room, apart)).find(k => k >= 0) ?? 0, b = spots[k];
+    taken.push(b); placed.push(x);
+    f.svg.append(s("circle", { cx: x, cy: y, r: 4, fill: l.color, stroke: "var(--surface)", "stroke-width": 2 }), s("text", { x: b[0], y: b[3] - 1, class: "main strong begin" }, text));
+  }
   const kinds = lines.filter(l => l.points.length > 1).map(l => ({ l, ...split(l.points, range) })), own = k => kinds.flatMap(q => q[k].map(p => ({ ...p, l: q.l, x: f.x(p.t), y: f.y(p.v) })));
+  if (opt.every) {                                  // few points, as in the tape sessions: each has its value, the largest swings first
+    const list = lines.flatMap(l => l.points.slice(0, l.ended ? -1 : undefined).map(([t, v]) => {
+      const turn = [...own("main"), ...own("small")].find(q => q.l === l && q.t === t), others = lines.filter(o => o !== l).flatMap(o => o.points.filter(p => p[0] === t).map(p => p[1]));
+      return { t, v, l, size: turn?.size ?? 0, high: others.length ? v >= Math.max(...others) : turn?.high ?? true };   // of two lines, the higher has its value above and the lower below
+    })).sort((a, b) => b.size - a.size);
+    const same = (p, q) => q.l !== p.l && q.t === p.t && opt.value(q.v) === opt.value(p.v);          // left and right are equal: one value is enough
+    const ended = lines.filter(l => l.ended).map(l => ({ l, t: l.points.at(-1)[0], v: l.points.at(-1)[1] }));
+    for (const [i, p] of list.entries()) if (![...ended, ...list.slice(0, i)].some(q => same(p, q))) put(p, [6, 11], [p.high]) || put(p, [6, 11, 18, 24, 30], [!p.high, p.high]);
+    return;
+  }
   // Lines that run close together turn at the same time: only the highest of their highs and the lowest of their lows may have a value.
   const several = lines.length > 1, near = (p, q, dx, dy) => p.high === q.high && Math.abs(p.x - q.x) < dx && Math.abs(p.y - q.y) < dy;
   const every = [...own("main"), ...own("small")];
