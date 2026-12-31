@@ -246,7 +246,7 @@ void main() {
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
   float legs = 68.2, seam = seat > 0. ? 1.3 : 2.;                             // where the shorts end
-  if (seat > 0.) { float q = abs(R.x) - 9.; legs = 85. - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., R.z); }
+  if (seat > 0.) { float q = abs(R.x) - 9.; legs = 82.2 - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., R.z); }
   float shorts = smoothstep(legs, legs + .5, R.y) * (1. - smoothstep(97., 97.5, R.y)) * step(K.x, .5);
   vec3 c = mix(skin, cloth, shorts);
   if (look > 1.5) {                               // flat drawing with one shadow tone

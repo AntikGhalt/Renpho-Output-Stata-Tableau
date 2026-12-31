@@ -96,7 +96,7 @@ export function makeStance(rest, arm, joint, elbow) {
       const full = -.07 * trunk * bell(y, 73, 10, 8);                           // slimmer below the tape, so the thigh tapers from there
       p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * full * .8; p[j + 2] += z * full;
       // The legs come together: moved across, not turned, so that the feet stay flat.
-      const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .13 * step(ax, 0, 3);
+      const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .115 * step(ax, 0, 3);
       if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .4 * step(ax, 11, 3) * bell(y, 78, 14, 7));
       // The fork, and the level where the thigh is measured, are lower than in the model. The seat ends above that level.
       p[j + 1] -= trunk * LOW * bell(y, 84, 13, 6);
@@ -107,7 +107,7 @@ export function makeStance(rest, arm, joint, elbow) {
 
 /* After the tape: relaxed thighs touch under the fork, then part in a narrow V down to the knees. Each leg moves as
    a whole at each height, so its girth stays. */
-const APART = curve([[46, 2.7], [56, 2.2], [66, .7], [73, -.35], [90, -.35]]);    // half the space between the legs, cm
+const APART = curve([[46, 3.4], [56, 2.8], [66, 1], [73, -.35], [90, -.35]]);    // half the space between the legs, cm
 export function closeLegs(p, arm) {
   const FROM = 44, SIZE = 42, n = arm.length, near = new Float32Array(SIZE).fill(99), move = new Float32Array(SIZE);
   for (let i = 0; i < n; i++) { const b = Math.floor(p[i * 3 + 1]) - FROM; if (arm[i] < 20) for (let k = Math.max(0, b - 1); k <= Math.min(SIZE - 1, b + 1); k++) near[k] = Math.min(near[k], Math.abs(p[i * 3])); }
