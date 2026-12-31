@@ -151,7 +151,7 @@ def simple_model(points, start="2018-10-01", ahead=AHEAD):
         meat += (1 - lag / 13) * (cross + cross.T)
     cov = inverse @ meat @ inverse * len(y) / (len(y) - x.shape[1])
     half = 1.96 * np.sqrt(np.einsum("ij,jk,ik->i", x, cov, x))
-    later = (days[-1].astype("datetime64[M]") + np.arange(0, ahead + 1)).astype("datetime64[D]")
+    later = (days[-1].astype("datetime64[M]") + np.arange(0, ahead + 1).astype("timedelta64[M]")).astype("datetime64[D]")
     fx = terms(later)
     wide = 1.96 * np.sqrt(np.einsum("ij,jk,ik->i", fx, cov, fx) + (rest ** 2).sum() / (len(y) - x.shape[1]))
     return {
@@ -234,7 +234,6 @@ def past_forecasts(weeks, months, ahead=AHEAD):
     `_bands`. The adaptive ones are the model's own (Bayesian), for the trend.
     """
     truth = dict(months)
-    days, low = np.array([np.datetime64(d) for d, _ in weeks]), np.array([v for _, v in weeks])
     after = _next_month(months[-1][0])
 
     missed, rows = [], []                            # missed: [day when known, months ahead, error / standard error]
