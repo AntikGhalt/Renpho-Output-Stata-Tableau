@@ -80,8 +80,8 @@ export async function loadBody(sex = "male") {
   // Middle of the left eye and its front, for painting the face.
   const eye = [0, 0, -99];
   for (let i = head.eyes; i < hair; i++) if (guide[i * 3] > 0) { eye[0] += guide[i * 3] / eyes * 2; eye[1] += guide[i * 3 + 1] / eyes * 2; eye[2] = Math.max(eye[2], guide[i * 3 + 2]); }
-  // Where the woman's eyes look: the middle of her eyelids, not of the eyeball, or she squints.
-  const gaze = [.03, -.09];
+  // Where the eyes look: the middle of the eyelids, not of the eyeball, or they squint.
+  const gaze = woman ? [.03, -.09] : [.2, -.17];
   for (let i = head.eyes; i < hair; i++) if (rest[i * 3] > 0) for (let c = 0; c < 2; c++) gaze[c] += rest[i * 3 + c] / eyes * 2;
   const morphs = Object.fromEntries(Object.entries(head.morphs).map(([k, m]) => [k, { at: view(Uint16Array, m.at), by: view(Int16Array, m.by) }]));
 
@@ -391,8 +391,7 @@ void main() {
     c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, min(abs(O.y - belt), woman > 0. ? abs(O.y - 121.5) : 9.)) - .12 * smoothstep(.22, .0, abs(O.y - legs - seam)) + .03 * hem;
   }
   c = mix(c, vec3(.16, .12, .10) * mix(.85 + .4 * noise(R * vec3(9., 2.5, 9.)), .7 + 1.1 * combed, woman), max(hair * .88, brow * .75));
-  if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 + .1 * woman ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
-  if (isEye && woman > 0.) {                      // both of her eyes get the same light, or one iris looks darker and turned away
+  if (isEye) {                                    // both eyes get the same light, or one iris looks darker and turned away
     float r = length(vec2(abs(O.x), O.y) - gaze);
     c = mix(mix(vec3(.03), vec3(.30, .20, .13) * (.75 + .5 * smoothstep(.2, .5, r)), smoothstep(.21, .25, r)), vec3(.80, .78, .77), smoothstep(.56, .62, r));
     key = .55; fill = sky = .3; edge = 0.; open = .85 * mix(.7, 1., smoothstep(gaze.y + .5, gaze.y + .1, O.y));

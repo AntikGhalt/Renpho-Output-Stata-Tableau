@@ -26,9 +26,9 @@ const MUSCLE = { neck: .3, shoulders: .38, chest: .33, arm: .6, thigh: .42, calf
 const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .42, thigh: .42, calf: .2, hips: .6, waist: .75, abdomen: .76, high: .71 };
 const FATFOLD = 1.5;
 const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
-/* Classical proportions as a share of the chest, from McCallum (1965). By choice waist, hips and calves are wider than his
-   .70, .85 and .34, and shoulders are 1.59 times the waist, not the golden 1.618. Abdomen and high hip are between waist and hips. */
-const CLASSIC = { neck: .37, shoulders: 1.189, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .37 };
+/* Classical proportions as a share of the chest, from McCallum (1965). By choice waist, hips, thighs and calves are wider than his
+   .70, .85, .53 and .34, and shoulders are 1.59 times the waist, not the golden 1.618. Abdomen and high hip are between waist and hips. */
+const CLASSIC = { neck: .37, shoulders: 1.189, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .5484, calf: .378 };
 /* The shares are of a chest halfway between the person's own and the one that goes with the height, so a taller person with the
    same chest gets larger values. At these heights and chests both are the same: the bodies on which the shares were chosen. */
 const FRAME = { male: { height: 178, chest: 108.5 }, female: { height: 172, chest: 107.2 } };
@@ -46,7 +46,7 @@ const WOMAN = {
   MUSCLE: { ...MUSCLE, shoulders: .28, chest: .2, arm: .5, hips: .24 },
   FAT: { ...FAT, chest: .42, arm: .5, thigh: .52, hips: .64, waist: .68, abdomen: .72 },
   // Waist .72 of hips (about .70 is the ratio most studied, Singh 1993), hips as wide as the chest, shoulders, arms and thighs chosen by eye.
-  CLASSIC: { neck: .345, shoulders: 1.073, waist: .72, abdomen: .83, high_hip: .92, hips: 1, arm: .28, thigh: .569, calf: .38 },
+  CLASSIC: { neck: .345, shoulders: 1.073, waist: .72, abdomen: .83, high_hip: .92, hips: 1, arm: .28, thigh: .569, calf: .359 },
 };
 
 export function makeBody(data, weightNear) {
