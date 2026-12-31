@@ -100,7 +100,7 @@ function table(inside) {
 }
 
 const DAY = 864e5;
-let months = 6;                                    // length of the forecast
+let months = 12;                                    // length of the forecast
 let past = null, origin = null;                    // earlier forecasts, and the one shown (null: from today)
 /* The forecasts of past dates are loaded soon after the page. Without them the line cannot be dragged, so a failed
    download is tried again: after a moment, when the connection or the app comes back, and with a button. */
