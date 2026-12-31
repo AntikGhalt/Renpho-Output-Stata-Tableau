@@ -251,6 +251,12 @@ function draw(p, faces, side, outside) {
   return grid;
 }
 export function makeRoom(rest, arm, index) {
+  const turnArm = (p, all, c, turn) => {
+    for (const i of all) {
+      const j = i * 3, t = turn * arm[i] / 255, s = Math.sin(t), k = Math.cos(t), x = p[j] - c[0], y = p[j + 1] - c[1];
+      p[j] = c[0] + x * k - y * s; p[j + 1] = c[1] + x * s + y * k;
+    }
+  }, middle = (p, shoulder) => [0, 1].map(k => shoulder.reduce((t, i) => t + p[i * 3 + k], 0) / shoulder.length);
   const parts = [1, -1].map(side => {
     const own = [], body = [], shoulder = [], all = [];
     for (let i = 0; i < index.length; i += 3) {
@@ -261,8 +267,8 @@ export function makeRoom(rest, arm, index) {
     for (let i = 0; i < arm.length; i++) if (rest[i * 3] * side > 0 && arm[i]) { all.push(i); if (arm[i] > 64 && arm[i] < 192) shoulder.push(i); }
     return { side, own, body, shoulder, all };
   });
-  return (p, press = 1) => parts.map(({ side, own, body, shoulder, all }) => {
-    const c = [0, 1].map(k => shoulder.reduce((t, i) => t + p[i * 3 + k], 0) / shoulder.length), trunk = draw(p, body, side, true);
+  const clear = (p, press = 1) => parts.map(({ side, own, body, shoulder, all }) => {
+    const c = middle(p, shoulder), trunk = draw(p, body, side, true);
     let open = 0;
     for (let round = 0; round < 6; round++) {
       const inner = draw(p, own, side, false);
@@ -274,13 +280,12 @@ export function makeRoom(rest, arm, index) {
       by = Math.min(by, MOST - open);
       if (by < .001) break;
       open += by;
-      for (const i of all) {
-        const j = i * 3, turn = side * by * arm[i] / 255, s = Math.sin(turn), k = Math.cos(turn), x = p[j] - c[0], y = p[j + 1] - c[1];
-        p[j] = c[0] + x * k - y * s; p[j + 1] = c[1] + x * s + y * k;
-      }
+      turnArm(p, all, c, side * by);
     }
     return open;
   });
+  clear.turn = (p, by) => parts.forEach(({ side, shoulder, all }, k) => { if (by[k]) turnArm(p, all, middle(p, shoulder), side * by[k]); });      // by: left and right, in radians
+  return clear;
 }
 
 /* Very muscular arms. The forms of the model leave a knot over the elbow, with a narrow waist between two round muscles. Here
