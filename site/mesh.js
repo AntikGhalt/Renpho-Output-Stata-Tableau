@@ -211,7 +211,7 @@ void main() {
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief; uniform float roll, seat, woman;   // style
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief, joint; uniform float roll, seat, woman;   // style
 varying vec3 N, R, O; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 float grain(vec3 q) {                               // smooth noise, 0 to 1
@@ -265,7 +265,8 @@ void main() {
     float w = abs(O.x), deep = mix(10.5, 15.5, smoothstep(-3., 3., O.z)), high = clamp((O.y - 131.) / 14., 0., 1.);
     float neckline = (length(vec2(w / 8.3, min(0., O.y - 150.) / deep)) - 1.) * 8., armhole = 12.3 + 6. * (1. - high) * (1. - high) - w + 9. * step(O.y, 131.);
     hemTop = min(min(min(O.y - 119., neckline), armhole), 154. - O.y);
-    shorts = max(shorts, smoothstep(-.15, .15, hemTop) * step(K.x, .5));
+    if (joint.w > .5) hemTop = min(min(O.y - 119., neckline), 154. - O.y);           // without the arm, the top closes over the shoulder
+    shorts = max(shorts, smoothstep(-.15, .15, hemTop) * step(K.x, .5 + joint.w));
   }
   vec3 c = mix(skin, cloth, shorts);
   if (woman > 0. && look != 1.) {                 // hair as a darker cap and knot, without skin or strands
