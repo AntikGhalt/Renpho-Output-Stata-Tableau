@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -96,8 +96,8 @@ export async function loadBody(sex = "male") {
     return stand(p, how);
   };
   // Where the thigh is really measured: about 73 cm over the floor. "upright" is a level cut that gets there once
-  // the body stands; "apart" is for the model with its legs apart, square to the leg, and a little higher on a woman, whose legs start lower.
-  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", 76.4, 0], ["apart", woman ? 76 : 73, .17]]) {
+  // the body stands; "apart" is for the model with its legs apart, square to the leg, and a little higher on a woman, whose legs start lower. Her standing level is just under her shorts.
+  for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", woman ? 74.6 : 76.4, 0], ["apart", woman ? 76 : 73, .17]]) {
     const cut = new Map(), f = view(Uint16Array, head.faces), at = i => rest[i * 3 + 1] - height - tilt * (rest[i * 3] * side - 13), leg = i => arm[i] < 50 && rest[i * 3] * side > 0;
     for (let i = 0; i < f.length; i++) {
       const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d);
@@ -176,6 +176,7 @@ export async function loadBody(sex = "male") {
         }
       }
     }
+    else if (woman && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide); level(); }      // no groove in the front of her shorts
     if (woman) spanTop(p, guide, arm);
     return p;
   }
@@ -260,7 +261,7 @@ void main() {
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
   float legs = 68.2 - 3. * woman, seam = seat > 0. ? 1.3 : 2., waistband = 97. + 3. * woman, hemTop = 9.;          // where the shorts end
-  if (seat > 0.) { float q = abs(O.x) - 9.; legs = 82.2 - 6.4 * woman - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., O.z); }
+  if (seat > 0.) { float q = abs(O.x) - 9.; legs = 82.2 - 5.4 * woman - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., O.z); }
   float shorts = smoothstep(legs, legs + .5, O.y) * (1. - smoothstep(waistband, waistband + .5, O.y)) * step(K.x, .5);
   if (woman > 0.) {                               // a sports top: a band under the bust, a round neckline and two wide straps
     float w = abs(O.x), deep = mix(10.5, 15.5, smoothstep(-3., 3., O.z)), high = clamp((O.y - 131.) / 14., 0., 1.);

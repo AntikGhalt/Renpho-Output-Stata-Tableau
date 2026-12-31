@@ -155,7 +155,7 @@ export function closeLegs(p, arm, model) {
 }
 
 /* The front of the shorts is one smooth surface: beside its middle line it takes the depth found a little further out. */
-function flatten(p, arm, model) {
+export function flatten(p, arm, model) {
   const beside = [], n = arm.length;
   for (let i = 0; i < n; i++) {                     // very large thighs push the middle past itself: each side stays on its own
     const j = i * 3, x = model[j], ax = Math.abs(x);
