@@ -1,6 +1,4 @@
 /* Which values are written on the weight chart, and where. No drawing here. */
-const MONTH = 30.44 * 864e5, CALM = 2.2;             // kg: monthly values that stay within this are a stable stretch, at every zoom
-
 /* Highs and lows in order of importance. The smallest swing is removed again and again until none is left; the size of a
    turning point is the swing that removed it (topological persistence). Business cycles are dated in a similar way. */
 export function turns(points) {
@@ -25,35 +23,10 @@ export function turns(points) {
   return out;
 }
 
-/* The longest stretches in which the monthly values stay within `most` kg and end where they began. */
-export function flats(points, most, least) {
-  const months = new Map();
-  for (const [t, v] of points) { const d = new Date(t), m = d.getUTCFullYear() * 12 + d.getUTCMonth(); if (!months.has(m)) months.set(m, []); months.get(m).push([t, v]); }
-  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
-  const rows = [...months.values()].map(a => ({ from: a[0][0], to: a.at(-1)[0], v: mean(a.map(p => p[1])) })), found = [];
-  for (let i = 0; i < rows.length; i++) {
-    let lo = Infinity, hi = -Infinity, best = null;
-    for (let j = i; j < rows.length; j++) {
-      if (j > i && rows[j].from - rows[j - 1].to > 4 * MONTH) break;               // no weigh-ins: nothing can be said
-      lo = Math.min(lo, rows[j].v); hi = Math.max(hi, rows[j].v);
-      if (hi - lo > most) break;
-      const part = rows.slice(i, j + 1).map(r => r.v), k = Math.ceil(part.length / 3);
-      if (part.length > 2 && rows[j].to - rows[i].from >= least && Math.abs(mean(part.slice(-k)) - mean(part.slice(0, k))) < most * .35) best = { from: rows[i].from, to: rows[j].to, v: mean(part) };
-    }
-    if (best) found.push(best);
-  }
-  const kept = [];
-  for (const f of found.sort((a, b) => (b.to - b.from) - (a.to - a.from))) if (kept.every(k => f.to <= k.from || f.from >= k.to)) kept.push(f);
-  return kept;
-}
-
-/* What deserves a label. A swing counts from 2 kg, and from 1 kg when the chart shows a small range. */
-export function worth(points, range) {
-  if (points.length < 4) return [];
-  const span = points.at(-1)[0] - points[0][0], least = Math.max(1, Math.min(2, range * .2));
-  const calm = flats(points, CALM, Math.max(5 * MONTH, span * .12)).map(f => ({ ...f, size: least * (1 + (f.to - f.from) / span * 3) }));
-  const main = turns(points).filter(p => p.size >= least && !(p.size < least * 1.1 && calm.some(f => p.t > f.from && p.t < f.to)));
-  return [...main, ...calm].sort((a, b) => b.size - a.size);
+/* The main highs and lows. A swing counts from 2 kg, and from 1 kg when the chart shows a small range. */
+export function split(points, range) {
+  const least = Math.max(1, Math.min(2, range * .2)), all = turns(points);
+  return { main: all.filter(p => p.size >= least), small: all.filter(p => p.size < least) };
 }
 
 /* A free place among some candidates: inside the chart, away from other labels and from every line. Boxes: [left, top, right, bottom]. */
