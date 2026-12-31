@@ -213,14 +213,14 @@ export function makeRoom(rest, arm, index) {
     for (let i = 0; i < arm.length; i++) if (rest[i * 3] * side > 0 && arm[i]) { all.push(i); if (arm[i] > 64 && arm[i] < 192) shoulder.push(i); }
     return { side, own, body, shoulder, all };
   });
-  return p => parts.map(({ side, own, body, shoulder, all }) => {
+  return (p, press = 1) => parts.map(({ side, own, body, shoulder, all }) => {
     const c = [0, 1].map(k => shoulder.reduce((t, i) => t + p[i * 3 + k], 0) / shoulder.length), trunk = draw(p, body, side, true);
     let open = 0;
     for (let round = 0; round < 6; round++) {
       const inner = draw(p, own, side, false);
       let by = 0;
       for (let y = 0; y < ROWS; y++) {
-        const below = c[1] - y - FLOOR, gap = room(below);
+        const below = c[1] - y - FLOOR, gap = room(below) + (1 - press) * 1.6 * step(below, 36, 20);
         if (below > 8) for (let z = 0; z < COLS; z++) { const k = y * COLS + z; if (trunk[k] > -99 && inner[k] < 99) by = Math.max(by, (trunk[k] + gap - inner[k]) / below); }
       }
       by = Math.min(by, MOST - open);
@@ -233,4 +233,70 @@ export function makeRoom(rest, arm, index) {
     }
     return open;
   });
+}
+
+/* Very muscular arms. The forms of the model leave a knot over the elbow, with a narrow waist between two round muscles. Here
+   the arm is evened out along its length: fuller towards the elbow, the forearm a little less, no knots. Works around the
+   arm's own middle line, so it does not matter how the arm hangs. */
+const FULLER = .12, SLIMMER = .05;
+export function makeLimbs(rest, arm, joint, elbow, faces) {
+  const count = arm.length, near = Array.from({ length: count }, () => new Set());
+  for (let f = 0; f < faces.length; f += 3) for (let k = 0; k < 3; k++) { const a = faces[f + k], b = faces[f + (k + 1) % 3]; if (arm[a] > 200 && arm[b] > 200) { near[a].add(b); near[b].add(a); } }
+  const beside = near.map(q => Int32Array.from(q, v => v * 3));
+  const minus = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const upper = minus(elbow, joint), long = Math.hypot(...upper), place = i => [Math.abs(rest[i * 3]), rest[i * 3 + 1], rest[i * 3 + 2]];
+  const hand = [0, 0, 0]; let hands = 0;
+  for (let i = 0; i < count; i++) if (arm[i] > 250 && Math.hypot(...minus(place(i), elbow)) > 28) { hands++; place(i).forEach((v, c) => { hand[c] += v; }); }
+  const lower = minus(hand.map(v => v / hands), elbow), far = Math.hypot(...lower);
+  const own = [1, -1].map(side => {
+    const list = [];
+    for (let i = 0; i < count; i++) if (arm[i] > 200 && rest[i * 3] * side > 0) {
+      const q = place(i), a = dot(minus(q, joint), upper) / long, b = dot(minus(q, elbow), lower) / far, t = step(b - (long - a), -4, 4);
+      list.push([i, (a - long) * (1 - t) + b * t]);           // cm along the arm, 0 at the elbow
+    }
+    return list;
+  });
+  const shape = (p, much) => {
+    for (const list of own) {
+      const fade = s => much * step(s, -20, -12) * step(s, 26, 16);
+      let move = new Float32Array(count * 3), next = new Float32Array(count * 3);
+      for (const [i] of list) for (let c = i * 3; c < i * 3 + 3; c++) next[c] = move[c] = p[c] - rest[c];
+      const soft = list.map(([i, s]) => [i * 3, beside[i], .5 * fade(s)]).filter(([, b, k]) => k && b.length);
+      for (let round = 0; round < 10; round++) {
+        for (const [j, b, k] of soft) for (let c = 0; c < 3; c++) { let t = 0; for (const q of b) t += move[q + c]; next[j + c] = move[j + c] + k * (t / b.length - move[j + c]); }
+        [move, next] = [next, move];
+      }
+      for (const [j] of soft) for (let c = j; c < j + 3; c++) p[c] = rest[c] + move[c];
+      const line = s => { const t = [0, 0, 0]; let w = 0; for (const [i, a] of list) { if (Math.abs(a - s) > 4) continue; const g = Math.exp(-(((a - s) / 1.5) ** 2)); w += g; for (let c = 0; c < 3; c++) t[c] += g * p[i * 3 + c]; } return t.map(v => v / w); };
+      const middle = Array.from({ length: 55 }, (_, k) => line(k - 27));
+      for (const [i, s] of list) {
+        const by = much * (FULLER * bell(s, -5, 7, 5) - SLIMMER * bell(s, 8, 5, 7));
+        if (Math.abs(by) < 1e-4) continue;
+        const h = Math.max(0, Math.min(53.999, s + 27)), k = Math.floor(h);
+        for (let c = 0; c < 3; c++) p[i * 3 + c] += by * (p[i * 3 + c] - middle[k][c] - (middle[k + 1][c] - middle[k][c]) * (h - k));
+      }
+    }
+  };
+  /* The arm opens at the shoulder, but the forearm still hangs: it turns back at the elbow. by: left and right, in radians. */
+  const hang = (p, by) => own.forEach((list, k) => {
+    const mid = list.filter(([, s]) => Math.abs(s) < 2), x = mid.reduce((t, [i]) => t + p[i * 3], 0) / mid.length, y = mid.reduce((t, [i]) => t + p[i * 3 + 1], 0) / mid.length;
+    for (const [i, s] of list) {
+      const turn = (k ? 1 : -1) * by[k] * step(s, -7, 7), a = Math.sin(turn), b = Math.cos(turn), u = p[i * 3] - x, v = p[i * 3 + 1] - y;
+      if (turn) { p[i * 3] = x + u * b - v * a; p[i * 3 + 1] = y + u * a + v * b; }
+    }
+  });
+  return { shape, hang };
+}
+
+/* The side of a muscular chest runs down in one line from the armpit to the waist: no point sticks out beside the elbow. */
+export function smoothSides(p, rest, arm, much, low) {
+  const FROM = 100, SIZE = 42, wide = new Float32Array(SIZE), own = i => arm[i] < 40 && p[i * 3 + 1] > FROM - 3 && p[i * 3 + 1] < FROM + SIZE + 3;
+  for (let i = 0; i < arm.length; i++) if (own(i)) { const h = p[i * 3 + 1] - FROM; for (let k = Math.max(0, Math.ceil(h - 1.5)); k <= Math.min(SIZE - 1, h + 1.5); k++) wide[k] = Math.max(wide[k], Math.abs(p[i * 3])); }
+  const share = Array.from(wide, (w, k) => { let t = 0, g = 0; for (let j = 0; j < SIZE; j++) { const e = Math.exp(-(((j - k) / 6) ** 2)); t += e * wide[j]; g += e; } return Math.min(1.02, t / g / w) - 1; });
+  for (let i = 0; i < arm.length; i++) {
+    const j = i * 3, h = p[j + 1] - FROM;
+    if (h <= 0 || h >= SIZE - 1) continue;
+    const k = Math.floor(h), by = (share[k] + (share[k + 1] - share[k]) * (h - k)) * much * (1 - arm[i] / 255) * step(p[j + 1], low, low + 5) * step(p[j + 1], 136, 130) * step(Math.abs(rest[j]), 6, 14);
+    p[j] *= 1 + by;
+  }
 }
