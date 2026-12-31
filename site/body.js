@@ -344,7 +344,7 @@ export function makeBody(data, weightNear) {
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
       if (thick && drawn) {                         // where the fold is measured, on the limb next to the label
         const { at, face } = body.mark(drawn, name, Math.cos(turn) - .5 * Math.sin(turn) > 0 ? 1 : -1), [px, py] = project(at, size, views[0]);
-        const hidden = face[2] * Math.cos(turn) - face[0] * Math.sin(turn) < -.2 * Math.hypot(...face), ink = `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--ink2))`;       // on the other side of the body: an empty point
+        const hidden = face[2] * Math.cos(turn) - face[0] * Math.sin(turn) < -.5 * Math.hypot(...face), ink = `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--ink2))`;       // on the other side of the body: an empty point
         g.append(s("path", { d: `M${start},${y + 6}L${px},${py}`, ...line, fill: "none", ...(hidden ? { "stroke-dasharray": "3 3" } : {}) }),
           s("circle", { cx: px, cy: py, r: 3.5, fill: hidden ? "var(--surface)" : ink, stroke: hidden ? ink : "var(--surface)", "stroke-width": 1.5 }));
       }
