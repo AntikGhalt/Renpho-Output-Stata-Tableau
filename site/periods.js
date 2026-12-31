@@ -1,4 +1,4 @@
-/* Bulk and cut: selectable bars, with the details of the selected one below. Two versions: calculated, and read by Claude in chat. */
+/* Bulk and cut: selectable bars, with the details of the selected one below. Two versions: calculated, and read by Claude. */
 import { $, el, s, ms, day, month, kg, signed, monthIndex, monthStart, frame, timeAxis, facts, toggle } from "./lib.js";
 import { room } from "./full.js";
 
@@ -30,7 +30,7 @@ export function drawPeriods(data, from, to) {
   detail(chosen, shown, all, again);
   $("readnote").hidden = view !== "ai";
   if (view === "ai") $("readnote").textContent = `Read by Claude on ${day(ms(data.reading.read_on))}, up to the weigh-in of ${day(ms(data.reading.through))}. ` +
-    (data.reading.waiting ? `${many(data.reading.waiting, "later weigh-in")} not read yet.` : "Later weigh-ins stay without a period until the next reading.");
+    (data.reading.waiting ? `${many(data.reading.waiting, "later weigh-in")} not read yet.` : "New weigh-ins are read every Monday.");
   const f = frame($("periods"), room($("periods"), 250), Math.min(0, ...v) - 0.3, Math.max(0, ...v) + 0.3, x0, x1, "Bulk and cut periods");
   f.svg.setAttribute("role", "group"); f.svg.removeAttribute("tabindex");
   timeAxis(f, x0, x1 - 1);

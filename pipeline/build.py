@@ -332,7 +332,7 @@ def _periods(df, months):
 
 
 def reading(df, read):
-    """The periods Claude read in chat, with their figures.
+    """The periods Claude read, with their figures.
 
     The dates and the notes are written by hand in data/reading.json. Only
     weigh-ins up to `through` count, so a download never changes a period that

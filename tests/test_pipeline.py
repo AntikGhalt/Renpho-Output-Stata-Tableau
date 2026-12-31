@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import numpy as np
@@ -46,8 +47,13 @@ def test_reading_joins_up_and_follows_its_own_rules():
     out = build.reading(df, load.read_reading())
     rows = out["periods"]
     assert all(a["end"] == b["start"] and a["type"] != b["type"] for a, b in zip(rows, rows[1:]))
-    assert rows[-1]["end"] == out["through"]
+    assert rows[-1]["end"] == out["through"] <= df["date"].max().strftime("%Y-%m-%d")
     for p in rows:
+        assert p["type"] in ("bulk", "cut", "stable") and p["certainty"] in ("low", "medium", "high")
+        # Paolo wants comments about weight only.
+        assert p["note"] and not re.search(r"\b(tape|waist|arms?|thighs?|chest|hips?|girths?|cm)\b", p["note"], re.I)
+        if p is rows[-1] and p["certainty"] == "low":
+            continue                                    # still too early to follow the rules of size
         if p["type"] == "stable":
             assert p["days"] >= 60 and abs(p["change"]) < 2
         else:

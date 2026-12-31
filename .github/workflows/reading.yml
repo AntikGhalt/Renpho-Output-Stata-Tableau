@@ -1,0 +1,46 @@
+name: Place AI reading
+
+# Puts a new data/reading.json on the website. Nothing else of the branch is used.
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch that holds the new data/reading.json
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-measurements      # the same as the weekly download, so they never run together
+
+jobs:
+  place:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - name: Take the reading
+        env:
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          git fetch --depth=1 origin "refs/heads/$BRANCH"
+          git show FETCH_HEAD:data/reading.json > data/reading.json
+      - run: python -m pytest -q -k reading
+      - run: python -m pipeline.update
+      - name: Save
+        run: |
+          git add data/reading.json site/data.json site/past.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "New AI reading"
+          git pull --rebase
+          git push

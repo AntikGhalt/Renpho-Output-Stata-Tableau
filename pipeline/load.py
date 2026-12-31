@@ -5,7 +5,7 @@ data/girths.csv     one row per tape session, in cm (optional)
 data/thickness.csv  skinfolds in cm, typed in by hand; source is measured or imputed
 data/google_fit.csv  lowest weight per day before the Renpho scale (2014-2021)
 data/profile.json    sex and height of the owner, for the 3D body
-data/reading.json    bulk, cut and stable periods as read by Claude in chat
+data/reading.json    bulk, cut and stable periods as read by Claude
 """
 import json
 from pathlib import Path
