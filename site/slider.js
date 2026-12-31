@@ -115,6 +115,12 @@ export function makeSlider(data, onChange) {
     }));
   }
 
+  /* Make the period longer, when needed, so that it holds this month. */
+  function include(i) {
+    from = Math.min(from, clamp(i, first, last)); to = Math.max(to, clamp(i, first, last));
+    paint();
+  }
+
   draw();
-  return { draw, get: () => [from, to] };
+  return { draw, include, get: () => [from, to] };
 }

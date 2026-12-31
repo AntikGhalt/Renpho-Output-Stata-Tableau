@@ -114,10 +114,24 @@ function loadPast() {
 }
 addEventListener("online", () => { if (data) loadPast(); });
 document.addEventListener("visibilitychange", () => { if (data && !document.hidden) loadPast(); });
+/* A date can be chosen when it is in the period shown. The first day after the period counts: that forecast knows the whole period. */
+const within = i => { const [from, to] = slider.get(), t = dateOf(i); return i == null ? monthStart(to + 1) > t : t > monthStart(from) && t <= monthStart(to + 1); };
+/* A date outside the period makes the period longer: asking for today must always give the forecast from today. */
 function moveOrigin(i) {
   glide = null; easing++;
-  origin = i >= past.length ? null : Math.max(0, i);
+  origin = !past || i >= past.length ? null : Math.max(0, i);
+  show();
   drawPeriod();
+}
+function show() {
+  if (!within(origin)) slider.include(monthIndex(origin == null ? data.last.date : past[origin].date) - (origin == null ? 0 : 1));
+}
+/* One month back or forward. From a date after the period, back leads to the latest one inside it. */
+function stepOrigin(by) {
+  if (!past) return moveOrigin(Infinity);
+  let i = origin ?? past.length;
+  if (by < 0 && !within(origin) && dateOf(origin) >= monthStart(slider.get()[1] + 1)) { const k = past.findLastIndex((p, j) => within(j)); if (k >= 0) return moveOrigin(k); }
+  moveOrigin(i + by);
 }
 /* While the line is dragged, the chart moves between the forecasts of two months without steps. Released, it goes to the nearest month. */
 let glide = null, easing = 0, hold = null, held = "";
@@ -146,9 +160,10 @@ const dateOf = i => ms(i == null ? data.last.date : past[i].date);
 function slide(t) {
   easing++;
   const [from, to] = slider.get();
-  glide = Math.max(dateOf(0), monthStart(from) + 2 * DAY, Math.min(t, dateOf(null), monthStart(to + 1) - 2 * DAY));
-  let best = null;
-  past.forEach((p, i) => { if (Math.abs(ms(p.date) - glide) < Math.abs(dateOf(best) - glide)) best = i; });
+  glide = Math.max(dateOf(0), monthStart(from) + 2 * DAY, Math.min(t, dateOf(null), monthStart(to + 1)));
+  let best = within(null) ? null : past.findLastIndex((p, i) => within(i));
+  if (best === -1) return;
+  past.forEach((p, i) => { if (within(i) && Math.abs(ms(p.date) - glide) < Math.abs(dateOf(best) - glide)) best = i; });
   origin = best;
   drawPeriod();
 }
@@ -221,13 +236,14 @@ function drawPeriod() {
   const said = later && data.model?.forecast && data.adaptive?.forecast ? origin == null ? today() : past[origin] : null;   // the month chosen
   const then = glide != null || origin != null ? glide != null ? between(glide) : said : null;       // what is drawn: the same, or between two months
   const began = then ? ms(then.date) : last;
-  const open = said && (then ? began < stop && began > start : stop > last);
+  const open = said && (then ? began <= stop && began > start : stop > last);
   $("ahead").hidden = !later;
-  $("aheadrange").disabled = !open;
+  $("aheadrange").disabled = !said;
   const dated = past?.length && dateOf(0) < stop - 2 * DAY;       // some date with a forecast is in the period, or can be reached from it
   const until = new Date(ms(said?.date || data.last.date)); until.setUTCMonth(until.getUTCMonth() + months - (origin != null ? 1 : 0), 28);
-  const furthest = new Date(last); furthest.setUTCMonth(furthest.getUTCMonth() + months, 28);
-  const edge = stop > last ? +furthest : stop;
+  // The chart leaves room for the whole forecast, also after the period.
+  const furthest = new Date(Math.min(last, stop)); furthest.setUTCMonth(furthest.getUTCMonth() + months, 28);
+  const edge = +furthest;
   const known = id => then && id !== "smooth" ? then[id === "model" ? "simple" : id].line : fitted(id);   // the line as it was on that date
   // The dotted part starts where the line ends. The adaptive forecast itself starts at the latest weight, so it reaches it after two weeks.
   const next = (id, r = then || said) => {
@@ -241,9 +257,9 @@ function drawPeriod() {
   };
   $("origintext").textContent = origin == null ? "today" : month(ms(said.date));
   $("earlier").disabled = !past?.length || origin === 0;
-  $("later").disabled = $("today").disabled = origin == null;
+  $("later").disabled = $("today").disabled = origin == null && stop > last;
   const real = origin != null && data.series.week_min.map(p => [Math.abs(ms(p[0]) - until), p[1]]).sort((a, b) => a[0] - b[0])[0];
-  $("aheadtext").textContent = !open ? (!past?.length ? "Choose a period that ends today to see it" : dated ? "Drag the line to a date in this period" : `The first forecast is from ${month(dateOf(0))}: choose a later period`) : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
+  $("aheadtext").textContent = !open ? (!past?.length ? "Choose a period that ends today to see it" : dated ? (origin == null ? `The period ends in ${month(monthStart(to))}. Press Today, or drag the line` : "This date is outside the period. Press Today, or drag the line") : `The first forecast is from ${month(dateOf(0))}: choose a later period`) : !months ? "Off" : `${months} month${months > 1 ? "s" : ""}, to ${month(+until)}: ` + FITS.filter(f => shown.has(f[0]) && f[0] !== "smooth")
     .map(([id, name]) => { const [, v, , wide, half] = next(id, said).at(-1), span = h => `${(v - h).toFixed(0)}–${(v + h).toFixed(0)}`; return `${name.split(" ")[0].toLowerCase()} ${v.toFixed(1)} kg (50%: ${span(half)}, 80%: ${span(wide)})`; }).join(", ") + (!real ? "" : real[0] < 21 * DAY ? `. Measured: ${real[1].toFixed(1)} kg` : ". Not yet measured") + (then && open ? ". Faint line: as estimated today" : "");
   if (later && !past && failed > 3) {
     const again = el("button", { type: "button", class: "link" }, "Try again");
@@ -264,7 +280,7 @@ function drawPeriod() {
       points: (id === "model" ? monthly : cut)(known(id)) }))],
     { height: room($("weight"), 340), until: open && months ? edge : 0, hold,
       mark: later && dated ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",
-        step: by => { moveOrigin((origin ?? past.length) + by); $("weight").querySelector(".handle")?.focus({ preventScroll: true }); },
+        step: by => { stepOrigin(by); $("weight").querySelector(".handle")?.focus({ preventScroll: true }); },
         move: slide, drop: settle } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
@@ -298,10 +314,10 @@ fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.js
   $("alldefs").onclick = () => define("all");
   new IntersectionObserver(seen => { if (seen.at(-1).isIntersecting) $("back").hidden = true; }).observe($("weight"));
   $("aheadrange").value = months;
-  $("earlier").onclick = () => moveOrigin((origin ?? past.length) - 1);
-  $("later").onclick = () => moveOrigin(origin + 1);
-  $("today").onclick = () => moveOrigin(past.length);
-  $("aheadrange").oninput = () => { months = Number($("aheadrange").value); drawPeriod(); };
+  $("earlier").onclick = () => stepOrigin(-1);
+  $("later").onclick = () => stepOrigin(1);
+  $("today").onclick = () => moveOrigin(Infinity);
+  $("aheadrange").oninput = () => { months = Number($("aheadrange").value); show(); drawPeriod(); };
   tiles();
   slider = makeSlider(data, drawPeriod);
   compare = makeCompare(data);
