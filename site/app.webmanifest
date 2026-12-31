@@ -1,6 +1,6 @@
 {
- "name": "Weight and body measurements",
- "short_name": "Measurements",
+ "name": "Simulated woman",
+ "short_name": "Sim. woman",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",
@@ -8,12 +8,7 @@
  "theme_color": "#0b0b0b",
  "icons": [
   {
-   "src": "icon-192.png",
-   "sizes": "192x192",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-512.png",
+   "src": "icon-simulated.png",
    "sizes": "512x512",
    "type": "image/png"
   }
