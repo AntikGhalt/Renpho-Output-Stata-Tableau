@@ -3,6 +3,7 @@ import { free, split } from "./labels.js";
 export const $ = id => document.getElementById(id);
 export const ms = d => Date.parse(d.slice(0, 10) + "T00:00:00Z");
 export const kg = v => v.toFixed(2);
+export const kg1 = v => (Math.round(v * 10 + 1e-6) / 10).toFixed(1);      // on the charts; 82.35 is 82.4
 export const signed = (v, n = 2) => (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(n);
 export const fmt = (t, o) => new Date(t).toLocaleDateString("en-GB", { timeZone: "UTC", ...o });
 export const month = t => fmt(t, { month: "short", year: "numeric" });
