@@ -80,6 +80,9 @@ export async function loadBody(sex = "male") {
   // Middle of the left eye and its front, for painting the face.
   const eye = [0, 0, -99];
   for (let i = head.eyes; i < hair; i++) if (guide[i * 3] > 0) { eye[0] += guide[i * 3] / eyes * 2; eye[1] += guide[i * 3 + 1] / eyes * 2; eye[2] = Math.max(eye[2], guide[i * 3 + 2]); }
+  // Where the woman's eyes look: the middle of her eyelids, not of the eyeball, or she squints.
+  const gaze = [.03, -.09];
+  for (let i = head.eyes; i < hair; i++) if (rest[i * 3] > 0) for (let c = 0; c < 2; c++) gaze[c] += rest[i * 3 + c] / eyes * 2;
   const morphs = Object.fromEntries(Object.entries(head.morphs).map(([k, m]) => [k, { at: view(Uint16Array, m.at), by: view(Int16Array, m.by) }]));
 
   const trunk = Float32Array.from({ length: count }, (_, i) => 1 - Math.min(1, arm[i] / 90));
@@ -233,7 +236,7 @@ export async function loadBody(sex = "male") {
     for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     return n;
   }
-  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, nipple: head.nipple, joint, ring, around, mark, fit, normals };
+  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, gaze, nipple: head.nipple, joint, ring, around, mark, fit, normals };
 }
 
 const VERTEX = `
@@ -254,7 +257,7 @@ void main() {
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief, joint; uniform float roll, seat, woman;   // style
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform vec2 gaze; uniform float look; uniform vec4 view, relief, joint; uniform float roll, seat, woman;   // style
 varying vec3 N, R, O; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 float grain(vec3 q) {                               // smooth noise, 0 to 1
@@ -389,6 +392,12 @@ void main() {
   }
   c = mix(c, vec3(.16, .12, .10) * mix(.85 + .4 * noise(R * vec3(9., 2.5, 9.)), .7 + 1.1 * combed, woman), max(hair * .88, brow * .75));
   if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 + .1 * woman ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
+  if (isEye && woman > 0.) {                      // both of her eyes get the same light, or one iris looks darker and turned away
+    float r = length(vec2(abs(O.x), O.y) - gaze);
+    c = mix(mix(vec3(.03), vec3(.30, .20, .13) * (.75 + .5 * smoothstep(.2, .5, r)), smoothstep(.21, .25, r)), vec3(.80, .78, .77), smoothstep(.56, .62, r));
+    key = .55; fill = sky = .3; edge = 0.; open = .85 * mix(.7, 1., smoothstep(gaze.y + .5, gaze.y + .1, O.y));
+    shine = .9 * smoothstep(.09, .05, length(O.xy - vec2(sign(O.x) * gaze.x - .13, gaze.y + .15)));
+  }
   // Light goes a little way into skin: red reaches furthest round the edge of the shadow.
   vec3 wrap = bare * vec3(.42, .25, .20), lit = clamp((vec3(key) + wrap) / (1. + wrap), 0., 1.); lit = lit * lit * (1.4 - .4 * lit);
   vec3 light = vec3(.38, .36, .37) * mix(.34, 1.1, open) + vec3(.86, .83, .79) * lit * mix(.5, 1., open) + vec3(.15, .17, .21) * fill * open + vec3(.09, .10, .12) * sky * open;
@@ -415,7 +424,7 @@ export function makeRenderer(canvas, body) {
     gl.attachShader(program, sh);
   }
   gl.linkProgram(program); gl.useProgram(program);
-  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), woman: at("woman"), joint: at("joint") };
+  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), gaze: at("gaze"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), woman: at("woman"), joint: at("joint") };
   const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
   const rest = buffer(body.rest), own = body.own ? buffer(body.own) : rest, kind = buffer(body.kind);
   const triangles = buffer(body.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
@@ -435,7 +444,7 @@ export function makeRenderer(canvas, body) {
       gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const [skin, cloth] = [["--skin", "--cloth"], ["--tone", "--cloth"], ["--flat", "--flat2"]][style].map(rgb);
-      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0); gl.uniform1f(U.woman, body.woman ? 1 : 0);
+      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform2fv(U.gaze, body.gaze); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0); gl.uniform1f(U.woman, body.woman ? 1 : 0);
       for (const { turn, x, bare } of views) {
         const shift = 2 * x / W - 1;
         gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
