@@ -29,8 +29,8 @@ const FITS = [
 ];
 const TERMS = [
   ["bulk", "Bulk and cut", "Derivative: consecutive months in which the adjusted month mean goes up (bulk) or down (cut), between two turning points. AI reading: periods read by Claude from the weekly minimums, where a bulk or a cut moves weight by at least 2 kg."],
-  ["stable", "Stable", "AI reading: at least two months in which weight may swing but keeps no lasting direction. Weight over time: see \"Values on the chart\"."],
-  ["points", "Values on the chart", "Weight over time writes only the main values. High and low points: a swing counts when it is at least 2 kg, or 1 kg when the chart shows a small range; smaller swings are removed first, so the most important ones remain. Stable: a long stretch in which the monthly values stay within 2.2 kg and end about where they began; the number is their mean. When there is no free space, the less important values are left out."],
+  ["stable", "Stable", "Only in the AI reading: at least two months in which weight may swing but keeps no lasting direction."],
+  ["points", "Values on the chart", "Weight over time writes only some values, always of real points. First the main highs and lows: a swing counts when it is at least 2 kg, or 1 kg when the chart shows a small range, and the largest swings choose their place first. Then every part of the chart that is still empty gets a value, from any of the lines, so that calm periods have one too."],
   ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom 1\"."],
   ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. A fold is a double layer."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
