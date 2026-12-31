@@ -1,4 +1,4 @@
-import { $, el, s, ms, kg, kg1, signed, day, month, hideTip, monthIndex, monthStart, lineChart, spanAxis, siteName, toggle } from "./lib.js";
+import { $, el, ms, kg, kg1, signed, day, month, hideTip, monthIndex, monthStart, lineChart, spanAxis, siteName, toggle } from "./lib.js";
 import { makeSlider } from "./slider.js";
 import { drawPeriods } from "./periods.js";
 import { makeCompare } from "./compare.js";

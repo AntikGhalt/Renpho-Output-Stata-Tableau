@@ -12,16 +12,21 @@ still in this repository's history.
 |---|---|
 | `data/renpho.csv` | One row per weigh-in |
 | `data/google_fit.csv` | Lowest weight per day before the scale |
+| `data/girths.csv` | Tape measurements in cm, one row per session. Every download replaces the file with what Renpho has |
 | `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`; `note` is free text. Add a row for each new session |
 | `data/profile.json` | Sex and height, for the 3D body: see [below](#sex-and-height) |
 | `data/reading.json` | Bulk, cut and stable periods read by Claude, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |
-| `data/inbox/` | Drop an app export here to add it by hand |
+| `data/inbox/` | Drop an app export here to add it by hand. A file that cannot be read stays there and is reported in the Actions tab |
 | `pipeline/measures.py` | The measures: monthly and weekly weights, bulk and cut periods |
 | `pipeline/build.py` | Builds `site/data.json`, with the smooth line, the seasonal and adaptive models with their forecasts, and the skinfolds; and `site/past.json`, what both models would have forecast on past dates |
 | `pipeline/fetch.py` | Download from Renpho (unofficial, may stop working) |
 | `site/` | The website, published by Vercel |
 | `tools/build_body.py` | Makes the 3D bodies (`site/body.bin`, and `site/body-female.bin` with `female`) from MakeHuman assets (CC0). Not part of the weekly update |
+| `docs/whole-body-methodology.md` | How the 3D body is made |
 | `.github/workflows/update.yml` | The weekly job. Run it at any time from the Actions tab |
+| `.github/workflows/reading.yml` | Publishes a new AI reading: see [below](#the-ai-reading) |
+| `.github/workflows/simulation.yml` | Keeps the branch `claude/simulated-woman` up to date with `main`. That branch shows the site with invented measurements of a woman, and is never merged |
+| `.github/workflows/tests.yml` | Runs the tests on every pull request and every change of `main` |
 
 ## Settings
 

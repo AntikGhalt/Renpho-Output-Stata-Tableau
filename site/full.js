@@ -29,7 +29,7 @@ function show(i) {
   const list = cards(), first = now < 0;
   for (const node of document.querySelectorAll(".full, .fullperiod")) node.classList.remove("full", "fullperiod");
   now = (i + list.length) % list.length;
-  const [id, period] = list[now], card = $(id);
+  const [id] = list[now], card = $(id);
   document.body.classList.add("isfull");
   $("fullbar").hidden = false;
   $("fullname").textContent = `${now + 1} of ${list.length}`;
