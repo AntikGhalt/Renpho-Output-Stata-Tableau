@@ -13,6 +13,7 @@ still in this repository's history.
 | `data/renpho.csv` | One row per weigh-in |
 | `data/google_fit.csv` | Lowest weight per day before the scale |
 | `data/girths.csv` | Tape measurements in cm, one row per session. Every download replaces the file with what Renpho has |
+| `data/girth_corrections.csv` | Tape values typed wrongly in the app, with the right one. They are applied when the data is read, so a download does not undo them |
 | `data/thickness.csv` | Skinfolds in cm, by date. `source` says if they were `measured` or `imputed`; `note` is free text. Add a row for each new session |
 | `data/profile.json` | Sex and height, for the 3D body: see [below](#sex-and-height) |
 | `data/reading.json` | Bulk, cut and stable periods read by Claude, up to the date in `through`. Later weigh-ins have no period until a new reading: see [below](#the-ai-reading) |

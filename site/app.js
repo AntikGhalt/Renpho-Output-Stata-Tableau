@@ -34,8 +34,8 @@ const TERMS = [
   ["points", "Values on the chart", "Only some points have a value: the main highs and lows, and others where the chart would be empty. They are always real points of a line."],
   ["fat", "Body fat", "Share of weight that is fat, as estimated by the scale."],
   ["muscle", "Muscle mass", "Weight without fat and bone, as estimated by the scale. It includes water and organs, so it is much more than skeletal muscle."],
-  ["sites", "Tape sites", "The names are those of the Renpho app. The exact height of each tape line, and whether the arm was relaxed, were not noted, so take care when comparing with health limits or other people."],
-  ["high_hip", "High hip", "Tape line under the abdomen and above the widest part of the buttocks. The Renpho app calls it \"Custom 1\"."],
+  ["sites", "Tape sites", "The lines in \"Whole body\" show where the tape goes. Shoulders: all around, over the upper arms. Chest: at the nipples. Waist: at the navel or just above it. Abdomen: between the navel and the hips, on the lower belly. High hip: see below. Hips: at the widest part of the buttocks. Arm: halfway down the upper arm, neither fully relaxed nor flexed. Thigh: high on the thigh. Calf: at its widest. The places are approximate, and other guides may put the waist elsewhere."],
+  ["high_hip", "High hip", "Tape line just under the abdomen and above the widest part of the buttocks, about where the waistband of the shorts is. The Renpho app calls it \"Custom 1\"."],
   ["fold", "Skinfold", "Fold of skin and fat pinched with a caliper, in cm. It is shown only in \"Whole body\"."],
   ["approx", "≈", "Estimated or imputed value, not measured in this way on that date."],
 ];
