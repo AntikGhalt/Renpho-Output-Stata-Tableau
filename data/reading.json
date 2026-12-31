@@ -1,5 +1,5 @@
 {
-  "read_on": "2026-12-30",
+  "read_on": "2026-12-31",
   "through": "2026-12-28",
   "periods": [
     {"start": "2018-10-10", "end": "2019-01-30", "type": "bulk", "certainty": "low", "note": "Only nine weekly values, from Google Fit and without the time of day, so the size is uncertain."},
