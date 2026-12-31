@@ -1,3 +1,3 @@
-date,abdomen,arm,thigh,source
-2023-10-01,1.5,0.85,1.65,imputed
-2026-12-29,3.0,1.7,3.3,measured
+date,abdomen,arm,thigh,source,note
+2023-10-01,1.5,0.85,1.15,imputed,half of the 2026 values
+2026-12-29,3.0,1.7,2.3,measured,thigh is a rough first estimate; new measurements in January 2027
