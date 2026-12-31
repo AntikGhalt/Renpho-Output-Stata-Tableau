@@ -3,6 +3,7 @@
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const squeeze = (s, most) => most * Math.tanh(s / most);   // less and less, so that extremes still look like a body
 
+// Sizes here are of a body 178 cm tall: others are scaled to it first.
 // A fold on a limb of girth ref looks neutral at mid and soft at most. core is the neutral girth without the fat.
 export const FOLDS = {
   arm_fold: { at: [-1, 60], sites: ["arm_left", "arm_right"], part: "arm", ref: 36, mid: 1.1, most: 3, core: 30 },
@@ -10,10 +11,19 @@ export const FOLDS = {
   thigh_fold: { at: [1, 122], sites: ["thigh_left", "thigh_right"], part: "thigh", ref: 60, mid: 1.73, most: 5, core: 50 },
 };
 
+/* Women carry more fat under the skin at the same look, so their neutral folds are thicker: 16 mm on the arm and 23 on the
+   thigh in young women of normal weight (PMC9739157). The other values are chosen by eye. */
+const WOMAN = {
+  arm_fold: { ref: 31, mid: 1.8, most: 4, core: 25.5 }, abdomen_fold: { ref: 92, mid: 2.1, most: 5.8, core: 95 }, thigh_fold: { ref: 62, mid: 2.6, most: 6, core: 53 },
+};
+const TYPICAL = { male: { trunk: 293, shoulders: 127, chest: 108, thigh: 62, share: .625 }, female: { trunk: 308, shoulders: 113, chest: 102, thigh: 64, share: .6 } };
+
 /* size gives the cm of a site or fold. Returns the amounts of each form, and how much of a longer tape is fat or muscle. */
-export function bodyForm(size, second = false) {
+export function bodyForm(size, second = false, sex = "male") {
+  const woman = sex === "female", usual = TYPICAL[woman ? "female" : "male"];
   const amounts = {}, mix = {}, soft = {}, strong = {};
-  for (const [name, f] of Object.entries(FOLDS)) {
+  for (const [name, man] of Object.entries(FOLDS)) {
+    const f = woman ? { ...man, ...WOMAN[name] } : man;
     const girth = f.sites.reduce((t, k) => t + size(k), 0) / f.sites.length, fold = size(name);
     const fat = squeeze(Math.log(fold / girth * f.ref / f.mid) / Math.log(f.most / f.mid), 1.5);
     const core = f.part === "belly" ? size("chest") - Math.PI * .6 * fold : girth - Math.PI * fold;
@@ -24,10 +34,11 @@ export function bodyForm(size, second = false) {
     amounts["muscle_" + f.part] = Math.min(1.2, .75 * dry * share + .6 * Math.max(muscle, 0) * Math.exp(-1.2 * wet));
     amounts["thin_" + f.part] = Math.min(1.1, .8 * dry * (1 - share) + .6 * Math.max(-muscle, 0) * Math.exp(-1.2 * wet));
   }
-  const wide = Math.max(0, Math.log((size("abdomen") + size("high_hip") + size("hips")) / 293)), top = (size("shoulders") / 127 + size("chest") / 108) / 2 - 1;
+  const wide = Math.max(0, Math.log((size("abdomen") + size("high_hip") + size("hips")) / usual.trunk)), top = (size("shoulders") / usual.shoulders + size("chest") / usual.chest) / 2 - 1;
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
   const roll = amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
+  if (woman) { amounts.roll *= .6; amounts.muscle_arm *= .6; amounts.breast *= .6; }
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1); amounts.thin_face = .8 * amounts.thin_belly;
   const loose = clamp(.3 + .7 * soft.belly + 4 * wide, 0, 1);
@@ -35,12 +46,13 @@ export function bodyForm(size, second = false) {
   mix.chest = { fat: chest, muscle: (1 - chest) * clamp(.4 + .6 * strong.belly, 0, 1) };
   mix.shoulders = { muscle: firm("arm") };
   for (const s of ["left", "right"]) { mix["arm_" + s] = { muscle: firm("arm") }; mix["thigh_" + s] = { muscle: .5 * firm("thigh") }; mix["calf_" + s] = { muscle: firm("thigh") }; }
+  if (woman) for (const n of ["arm_left", "arm_right", "shoulders", "chest"]) mix[n].muscle *= .5;
   // Lines of the muscles and the bones under thin skin, drawn with light only.
   const show = (part, k) => clamp(k * amounts[(part[0] === "b" ? "thin_" : "muscle_") + part.slice(1)] * Math.exp(-2 * soft[part.slice(1)]), 0, 1);
-  const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), roll];
+  const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), amounts.roll];
   // The Realistic model stands differently, and only a soft body gets the rounder belly.
   const thigh = (size("thigh_left") + size("thigh_right")) / 2;       // large by itself, or for these hips
-  const stance = second ? { thigh: clamp(Math.log(thigh / 62), 0, .35), full: clamp(1.8 * Math.log(thigh / size("hips") / .625), 0, .35), belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
+  const stance = second ? { thigh: clamp(Math.log(thigh / usual.thigh), 0, .35), full: clamp(1.8 * Math.log(thigh / size("hips") / usual.share), 0, .35), belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
   if (second) relief.push(1);                       // shade that shows the two halves of the seat
   return { amounts, mix, relief, layer: loose, stance };
 }

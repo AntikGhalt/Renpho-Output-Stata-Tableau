@@ -1,6 +1,6 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs } from "./stance.js";
-export const HEIGHT = 178;
+import { makeStance, closeLegs, spanTop } from "./stance.js";
+export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
 function tapeLoop(p) {
@@ -61,21 +61,23 @@ function refine(faces, count) {
   return { index, skin, plain: (p, size) => spread(p, size, false) };
 }
 
-export async function loadBody() {
-  const r = await fetch("body.bin");
+export async function loadBody(sex = "male") {
+  const woman = sex === "female", r = await fetch(woman ? "body-female.bin" : "body.bin");
   if (!r.ok) throw new Error(r.status);
   const buffer = await r.arrayBuffer(), size = new DataView(buffer).getUint32(0, true), start = 4 + size;
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size)));
   const view = (T, [at, n]) => new T(buffer, start + at, n);
   const rest = Float32Array.from(view(Int16Array, head.position), v => v * head.unit);
-  const fine = refine(view(Uint16Array, head.faces), head.vertices), index = fine.index, arm = view(Uint8Array, head.arm), open = view(Uint8Array, head.open), count = arm.length;
-  const kind = Float32Array.from({ length: count * 2 }, (_, i) => i % 2 ? open[i >> 1] / 255 : i >> 1 >= head.eyes ? 2 : arm[i >> 1] / 255);
+  // Each point of the woman's body has a twin on the man's. Regions and painting are described by the twin's place.
+  const guide = head.guide ? Float32Array.from(view(Int16Array, head.guide), v => v * head.unit) : rest;
+  const fine = refine(view(Uint16Array, head.faces), head.vertices), index = fine.index, arm = view(Uint8Array, head.arm), open = view(Uint8Array, head.open), count = arm.length, hair = head.hair ?? count, eyes = hair - head.eyes;      // the last points are the eyes, and a woman's hair knot
+  const kind = Float32Array.from({ length: count * 2 }, (_, i) => i % 2 ? open[i >> 1] / 255 : i >> 1 >= hair ? 3 : i >> 1 >= head.eyes ? 2 : arm[i >> 1] / 255);
   const joint = [0, 0, 0]; let joints = 0;          // where the left arm starts
   for (let i = 0; i < head.eyes; i++) if (rest[i * 3] > 0 && arm[i] > 64 && arm[i] < 192) { joints++; for (let c = 0; c < 3; c++) joint[c] += rest[i * 3 + c]; }
   for (let c = 0; c < 3; c++) joint[c] /= joints;
   // Middle of the left eye and its front, for painting the face.
   const eye = [0, 0, -99];
-  for (let i = head.eyes; i < count; i++) if (rest[i * 3] > 0) { eye[0] += rest[i * 3] / (count - head.eyes) * 2; eye[1] += rest[i * 3 + 1] / (count - head.eyes) * 2; eye[2] = Math.max(eye[2], rest[i * 3 + 2]); }
+  for (let i = head.eyes; i < hair; i++) if (guide[i * 3] > 0) { eye[0] += guide[i * 3] / eyes * 2; eye[1] += guide[i * 3 + 1] / eyes * 2; eye[2] = Math.max(eye[2], guide[i * 3 + 2]); }
   const morphs = Object.fromEntries(Object.entries(head.morphs).map(([k, m]) => [k, { at: view(Uint16Array, m.at), by: view(Int16Array, m.by) }]));
 
   const trunk = Float32Array.from({ length: count }, (_, i) => 1 - Math.min(1, arm[i] / 90));
@@ -89,7 +91,7 @@ export async function loadBody() {
   const stance = (p, how) => {
     if (!stand) {                                   // the arm tape is 52% of the way from the shoulder to the elbow
       const loop = ring(rest, "arm_left"), at = [0, 1, 2].map(c => loop.reduce((t, q) => t + q[c], 0) / loop.length);
-      stand = makeStance(rest, arm, joint, at.map((v, c) => joint[c] + (v - joint[c]) / .52));
+      stand = makeStance(rest, arm, joint, at.map((v, c) => joint[c] + (v - joint[c]) / .52), guide, woman);
     }
     return stand(p, how);
   };
@@ -162,7 +164,7 @@ export async function loadBody() {
       for (let round = 0; ; round++) {
         p.set(open);
         if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the limbs
-        closeLegs(p, arm, rest);
+        closeLegs(p, arm, guide, woman);
         if (belt) for (let i = 0; i < 3; i++) level();            // smoothing the front of the shorts changes these tapes a little
         const off = limbs.map(n => [n, goal[n] - around(p, n)]);
         if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
@@ -173,6 +175,7 @@ export async function loadBody() {
         }
       }
     }
+    if (woman) spanTop(p, guide, arm);
     return p;
   }
 
@@ -187,29 +190,29 @@ export async function loadBody() {
     for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     return n;
   }
-  return { rest: fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, nipple: head.nipple, joint, ring, around, fit, normals };
+  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, nipple: head.nipple, joint, ring, around, fit, normals };
 }
 
 const VERTEX = `
 precision highp float;
-attribute vec3 p, n, rest; attribute vec2 kind;    // kind: arm (2 = eye), openness to light
+attribute vec3 p, n, rest, own; attribute vec2 kind;    // kind: arm (2 = eye, 3 = hair knot), openness to light
 uniform vec4 view;            // cos, sin, scale to clip x, scale to clip y
 uniform vec3 grow;            // outline width in clip units, sideways shift
 uniform vec4 joint;           // shoulder joint, and whether to fold the arms into it
-varying vec3 N, R; varying vec2 K;
+varying vec3 N, R, O; varying vec2 K;
 void main() {
   float fold = joint.w * smoothstep(.15, .5, kind.x) * step(kind.x, 1.5);
   vec3 o = mix(p, vec3(sign(rest.x) * joint.x, joint.yz), fold);
   vec3 q = vec3(o.x * view.x + o.z * view.y, o.y - ${HEIGHT / 2}., o.z * view.x - o.x * view.y);
   N = vec3(n.x * view.x + n.z * view.y, n.y, n.z * view.x - n.x * view.y);
-  R = rest; K = kind;
+  R = rest; O = own; K = kind;            // place on the man's body, for the shape and the skin, and on this body, for the clothes
   gl_Position = vec4(q.x * view.z + grow.z, q.y * view.w, -q.z / 200., 1.);
   gl_Position.xy += grow.xy * N.xy / max(length(N.xy), .001);
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief; uniform float roll, seat;   // style
-varying vec3 N, R; varying vec2 K;
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform float look; uniform vec4 view, relief; uniform float roll, seat, woman;   // style
+varying vec3 N, R, O; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 float grain(vec3 q) {                               // smooth noise, 0 to 1
   vec3 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f);
@@ -252,12 +255,18 @@ float under(vec3 r) {
 }
 float near(vec3 at, float size) { vec3 d = (vec3(abs(R.x), R.yz) - at) / size; return exp(-dot(d, d)); }
 void main() {
-  bool isEye = K.x > 1.5;
+  bool isEye = K.x > 1.5 && K.x < 2.5, knot = K.x > 2.5;
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
-  float legs = 68.2, seam = seat > 0. ? 1.3 : 2.;                             // where the shorts end
-  if (seat > 0.) { float q = abs(R.x) - 9.; legs = 82.2 - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., R.z); }
-  float shorts = smoothstep(legs, legs + .5, R.y) * (1. - smoothstep(97., 97.5, R.y)) * step(K.x, .5);
+  float legs = 68.2 - 3. * woman, seam = seat > 0. ? 1.3 : 2., waistband = 97. + 3. * woman, hemTop = 9.;          // where the shorts end
+  if (seat > 0.) { float q = abs(O.x) - 9.; legs = 82.2 - 6.4 * woman - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., O.z); }
+  float shorts = smoothstep(legs, legs + .5, O.y) * (1. - smoothstep(waistband, waistband + .5, O.y)) * step(K.x, .5);
+  if (woman > 0.) {                               // a sports top: a band under the bust, a round neckline and two wide straps
+    float w = abs(O.x), deep = mix(10.5, 15.5, smoothstep(-3., 3., O.z)), high = clamp((O.y - 131.) / 14., 0., 1.);
+    float neckline = (length(vec2(w / 8.3, min(0., O.y - 150.) / deep)) - 1.) * 8., armhole = 12.3 + 6. * (1. - high) * (1. - high) - w + 9. * step(O.y, 131.);
+    hemTop = min(min(min(O.y - 119., neckline), armhole), 154. - O.y);
+    shorts = max(shorts, smoothstep(-.15, .15, hemTop) * step(K.x, .5));
+  }
   vec3 c = mix(skin, cloth, shorts);
   if (look > 1.5) {                               // flat drawing with one shadow tone
     gl_FragColor = vec4(c * (dot(n, normalize(vec3(-.5, .35, .8))) > .3 ? 1. : .86), 1.); return;
@@ -265,6 +274,7 @@ void main() {
   float open = K.y, sky = .5 + .5 * n.y, edge = pow(1. - max(n.z, 0.), 3.);
   float key = dot(n, normalize(vec3(-.55, .6, .6))), fill = max(dot(n, normalize(vec3(.9, .1, .35))), 0.);
   float shine = pow(max(dot(n, normalize(vec3(-.3, .35, 1.))), 0.), 24.);
+  if (knot) { shorts = 0.; }
   if (look < .5) {                                // mannequin
     vec3 light = vec3(.30, .33, .40) + vec3(.74, .72, .68) * max(key, 0.) + vec3(.12, .15, .2) * fill + .10 * sky;
     gl_FragColor = vec4(c * light * (1. - .38 * edge) * mix(.72, 1.06, open) + .05 * shine, 1.); return;
@@ -297,12 +307,14 @@ void main() {
   vec2 e = vec2(x - eye.x, R.y - eye.y);
   float front = step(eye.z - 3.5, R.z);
   float back = eye.z - R.z;                         // forehead 0, back of the head about 18
-  float hairline = eye.y + 5.9 - .05 * x * x * smoothstep(9., 3., back) + .5 * grain(R * 1.1) + .35 * grain(R * 4.) - 4.6 * smoothstep(4.5, 7.5, back) - 5. * smoothstep(10.5, 15., back);
+  float hairline = eye.y + 5.9 - .05 * x * x * smoothstep(9., 3., back) + woman * (.5 + 2.3 * smoothstep(4.5, 7.5, back) * smoothstep(12., 7.5, back) - 2.3 * smoothstep(1.5, 7.5, back)) + .5 * grain(R * 1.1) + .35 * grain(R * 4.) - 4.6 * smoothstep(4.5, 7.5, back) - 5. * smoothstep(10.5, 15., back);
   float ear = smoothstep(7.5, 8., x) * smoothstep(eye.y + 3., eye.y + 1.8, R.y) * smoothstep(eye.y - 7.5, eye.y - 6., R.y) * smoothstep(5.2, 6.2, back) * smoothstep(13.6, 12.6, back);
-  float hair = smoothstep(-.8, .8, R.y - hairline) * (1. - ear) * step(eye.y - 6., R.y);
-  float brow = front * smoothstep(.42, .2, abs(e.y - 1.5 - .1 * e.x + .05 * e.x * e.x)) * smoothstep(2.3, 1.7, abs(e.x - .1));
+  float hair = knot ? 1. : smoothstep(-.8, .8, R.y - hairline) * (1. - ear) * step(eye.y - 6., R.y);
+  // A woman's hair is combed back to the knot: strands run from the forehead around it.
+  vec3 to = O - vec3(0., 169.5, eye.z - 20.); float strand = atan(to.x, to.y + .01) * 34., combed = knot ? grain(vec3(O.x * 1.2, length(to.xy) * 3.5, 0.)) : .6 * grain(vec3(strand, to.z * .12, 2.)) + .4 * grain(vec3(strand * 2.6, to.z * .2, 5.));
+  float brow = front * smoothstep(.42 - .12 * woman, .2 - .08 * woman, abs(e.y - 1.5 - .15 * woman - .1 * e.x + .05 * e.x * e.x)) * smoothstep(2.3, 1.7, abs(e.x - .1));
   float lips = front * smoothstep(.75, .45, abs(R.y - eye.y + 7.05)) * smoothstep(2.5, 1.9, x);
-  c = mix(c, c * vec3(.90, .62, .60), lips * .7);
+  c = mix(c, c * mix(vec3(.90, .62, .60), vec3(.92, .52, .54), woman), lips * .7);
   float bare = (1. - shorts) * (isEye ? 0. : 1.), foldy = 0.;
   if (bare > 0.) {
     // Skin is never one colour: slow patches, fine mottling, and more blood where it is thin or used.
@@ -314,16 +326,16 @@ void main() {
     c *= mix(vec3(1.), vec3(1.02, .87, .84), clamp(blood, 0., 1.) * .5);
     c *= mix(vec3(1.), vec3(.97, .93, .90), .5 * smoothstep(118., 150., R.y) * smoothstep(-.2, .8, n.y));   // sun on the shoulders
     vec2 o = vec2(x - nipple.x, R.y - nipple.y); float r = length(o * vec2(1., 1.12)) + .25 * (grain(R * 2.5) - .5);
-    float breast = step(0., R.z) * step(K.x, .5);
+    float breast = step(0., R.z) * step(K.x, .5) * (1. - woman);
     c = mix(c, c * vec3(.80, .60, .55), breast * smoothstep(1.6, .8, r) * .7);
     c = mix(c, c * vec3(.86, .74, .70), breast * smoothstep(.55, .25, r) * .7);
-    c = mix(c, c * vec3(.90, .90, .92), front * smoothstep(eye.y - 5., eye.y - 7.5, R.y) * smoothstep(eye.y - 13., eye.y - 10.5, R.y) * .55 * (1. - lips));   // beard shadow
+    c = mix(c, c * vec3(.90, .90, .92), front * smoothstep(eye.y - 5., eye.y - 7.5, R.y) * smoothstep(eye.y - 13., eye.y - 10.5, R.y) * .55 * (1. - lips) * (1. - woman));   // beard shadow
     foldy = fine - .5;
   } else if (!isEye) {
-    float band = smoothstep(94.3, 94.5, R.y), hem = smoothstep(legs + seam + .1, legs + seam - .1, R.y);
-    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, abs(R.y - 94.3)) - .12 * smoothstep(.22, .0, abs(R.y - legs - seam)) + .03 * hem;
+    float belt = waistband - 2.7, band = smoothstep(belt, belt + .2, O.y) * step(O.y, 110.) + step(110., O.y) * smoothstep(2.6, 2.4, O.y - 119.), hem = smoothstep(legs + seam + .1, legs + seam - .1, O.y);
+    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, min(abs(O.y - belt), woman > 0. ? abs(O.y - 121.5) : 9.)) - .12 * smoothstep(.22, .0, abs(O.y - legs - seam)) + .03 * hem;
   }
-  c = mix(c, vec3(.16, .12, .10) * (.85 + .4 * noise(R * vec3(9., 2.5, 9.))), max(hair * .88, brow * .75));
+  c = mix(c, vec3(.16, .12, .10) * mix(.85 + .4 * noise(R * vec3(9., 2.5, 9.)), .7 + 1.1 * combed, woman), max(hair * .88, brow * .75));
   if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
   // Light goes a little way into skin: red reaches furthest round the edge of the shadow.
   vec3 wrap = bare * vec3(.42, .25, .20), lit = clamp((vec3(key) + wrap) / (1. + wrap), 0., 1.); lit = lit * lit * (1.4 - .4 * lit);
@@ -351,14 +363,14 @@ export function makeRenderer(canvas, body) {
     gl.attachShader(program, sh);
   }
   gl.linkProgram(program); gl.useProgram(program);
-  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), joint: at("joint") };
+  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), woman: at("woman"), joint: at("joint") };
   const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
-  const rest = buffer(body.rest), kind = buffer(body.kind);
+  const rest = buffer(body.rest), own = body.own ? buffer(body.own) : rest, kind = buffer(body.kind);
   const triangles = buffer(body.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
   const now = { p: buffer(body.rest, gl.DYNAMIC_DRAW), n: buffer(body.rest, gl.DYNAMIC_DRAW) }, old = { p: buffer(body.rest), n: buffer(body.rest) }, tape = buffer(new Float32Array(3), gl.DYNAMIC_DRAW);
   const use = (name, b, size) => { const l = gl.getAttribLocation(program, name); if (l < 0) return; if (!b) { gl.disableVertexAttribArray(l); gl.vertexAttrib3f(l, 0, 0, 0); return; } gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, size, gl.FLOAT, false, 0, 0); };
   const set = (o, coarse) => { const p = body.skin(coarse); gl.bindBuffer(gl.ARRAY_BUFFER, o.p); gl.bufferData(gl.ARRAY_BUFFER, p, gl.DYNAMIC_DRAW); gl.bindBuffer(gl.ARRAY_BUFFER, o.n); gl.bufferData(gl.ARRAY_BUFFER, body.normals(p), gl.DYNAMIC_DRAW); };
-  const mesh = o => { use("p", o.p, 3); use("n", o.n, 3); use("rest", rest, 3); use("kind", kind, 2); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles); gl.drawElements(gl.TRIANGLES, body.index.length, gl.UNSIGNED_SHORT, 0); };
+  const mesh = o => { use("p", o.p, 3); use("n", o.n, 3); use("rest", rest, 3); use("own", own, 3); use("kind", kind, 2); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, triangles); gl.drawElements(gl.TRIANGLES, body.index.length, gl.UNSIGNED_SHORT, 0); };
 
   return {
     shape: p => set(now, p), other: p => set(old, p),
@@ -371,7 +383,7 @@ export function makeRenderer(canvas, body) {
       gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const [skin, cloth] = [["--skin", "--cloth"], ["--tone", "--cloth"], ["--flat", "--flat2"]][style].map(rgb);
-      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0);
+      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0); gl.uniform1f(U.woman, body.woman ? 1 : 0);
       for (const { turn, x, bare } of views) {
         const shift = 2 * x / W - 1;
         gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);

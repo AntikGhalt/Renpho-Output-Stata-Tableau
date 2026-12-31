@@ -36,13 +36,14 @@ def main(argv=None):
     if args.fetch:
         from .fetch import fetch
         try:
-            scale, girths = fetch()
+            scale, girths, profile = fetch()
         except Exception as error:
             # The library's message can hold account details; print the type only.
             code = getattr(error, "code", None)
             sys.exit(f"Could not read from Renpho: {type(error).__name__} (code {code}). "
                      "Nothing was changed.")
         sources.append(scale)
+        load.write_profile(profile)
         if args.save_girths and len(girths):
             load.write_girths(girths)
     for new in sources:

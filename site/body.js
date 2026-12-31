@@ -30,7 +30,17 @@ const real = id => id === 1 || id === 3;             // shaped by tape and folds
 const STYLE = [0, 0, 2, 1];                          // how each model is drawn
 const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 
+// The same for women, whose fat goes more to hips, thighs and arms. Also drawing choices.
+const WOMAN = {
+  MUSCLE: { ...MUSCLE, shoulders: .28, chest: .2, arm: .5, hips: .24 },
+  FAT: { ...FAT, chest: .42, arm: .5, thigh: .52, hips: .64, waist: .68, abdomen: .72 },
+  // Waist .72 of hips (about .70 is the ratio most studied, Singh 1993), hips as wide as the chest, shoulders 1.618 times the waist.
+  CLASSIC: { neck: .345, shoulders: 1.618 * .72, waist: .72, abdomen: .83, high_hip: .92, hips: 1, arm: .3, thigh: .59, calf: .38 },
+};
+
 export function makeBody(data, weightNear) {
+  const { sex = "male", height_cm = HEIGHT } = data.profile || {}, scaled = HEIGHT / height_cm;      // the model is 178 cm tall, so the tape is taken to that height
+  const { MUSCLE: BUILD, FAT: FATTEN, CLASSIC: IDEAL } = sex === "female" ? WOMAN : { MUSCLE, FAT, CLASSIC };
   const days = [...new Set(Object.values(data.girths).flatMap(p => p.map(q => q[0])))].sort();
   const series = { ...data.girths }, imputed = new Set();
   for (const name of FOLDED) {
@@ -54,12 +64,12 @@ export function makeBody(data, weightNear) {
 
   /* The body for a date, or for the values on screen ("now"), with the difference from the compared date doubled if asked. */
   function shape(d) {
-    const size = k => {
+    const size = k => own(k) * scaled, own = k => {
       if (d !== "now") return near(k, d);
       const v = edits?.[k] ?? near(k, date);
       return twice && base ? Math.max(near(k, base) + (v - near(k, base)) * 2, v * .3) : v;
     };
-    const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), form = real(model) && folds ? bodyForm(size, model === 3) : {};
+    const goal = Object.fromEntries(SHAPED.map(k => [k, size(k)])), form = real(model) && folds ? bodyForm(size, model === 3, sex) : {};
     if (d === "now") relief = form.relief;
     return body.fit(goal, form);
   }
@@ -164,13 +174,13 @@ export function makeBody(data, weightNear) {
   $("musclerange").oninput = () => {
     const m = Number($("musclerange").value), by = (1 + m / 100) / (1 + muscle / 100);
     muscle = m;
-    for (const k of ["waist", "abdomen", "high_hip"]) multiply(k, by ** MUSCLE[k.split("_")[0]]);
-    scale(SHAPED.filter(k => MUSCLE[k.split("_")[0]] > .1), k => by ** MUSCLE[k.split("_")[0]]);
+    for (const k of ["waist", "abdomen", "high_hip"]) multiply(k, by ** BUILD[k.split("_")[0]]);
+    scale(SHAPED.filter(k => BUILD[k.split("_")[0]] > .1), k => by ** BUILD[k.split("_")[0]]);
   };
   $("fatrange").oninput = () => {                   // folds and tapes together
     const f = Number($("fatrange").value), by = (1 + f / 100) / (1 + fat / 100);
     fat = f;
-    scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** (isFold(k) ? FATFOLD : FAT[k.split("_")[0]]));
+    scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** (isFold(k) ? FATFOLD : FATTEN[k.split("_")[0]]));
   };
   $("foldrange").oninput = () => {
     const f = Number($("foldrange").value), by = reach(f) / reach(fold);
@@ -179,7 +189,7 @@ export function makeBody(data, weightNear) {
   };
   $("classic").onclick = () => {                    // each site goes to its own classical value; the chest stays
     reset();
-    for (const k of SHAPED) { const share = CLASSIC[k] ?? CLASSIC[k.split("_")[0]]; if (share) edits[k] = Math.round(near("chest", date) * share * 10) / 10; }
+    for (const k of SHAPED) { const share = IDEAL[k] ?? IDEAL[k.split("_")[0]]; if (share) edits[k] = Math.round(near("chest", date) * share * 10) / 10; }
     light(Object.keys(edits));
     keep(); draw();
   };
@@ -217,7 +227,7 @@ export function makeBody(data, weightNear) {
   function start() {                                // the model is loaded only when this view is opened
     if (loading) return;
     loading = true;
-    loadBody().then(b => { gpu = makeRenderer(canvas, b); body = b; if (!gpu) throw new Error("no WebGL"); draw(); })
+    loadBody(sex).then(b => { gpu = makeRenderer(canvas, b); body = b; if (!gpu) throw new Error("no WebGL"); draw(); })
       .catch(error => {                             // a weak connection, or the phone had no graphics memory: try again
         console.error(error); gpu = null; loading = false;
         if (++tries < 3) { setTimeout(() => { if (!gpu) start(); }, 1500 * tries); return; }
@@ -429,9 +439,9 @@ export function makeBody(data, weightNear) {
     $("bodylink").replaceChildren(s("svg", { viewBox: "0 0 16 16", width: 15, height: 15, "aria-hidden": true }, s("path", { d: linked ? "M6.5 9.5l3-3M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5" : "M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5M3 3l1.5 1.5M13 13l-1.5-1.5", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" })), linked ? "Unlink" : "Link");
     const kilos = weightNear(date);
     $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${signed(kilos * weight / 100, 1)}\u00a0kg)` : ""}` : "as measured";
-    const arm = near("arm_left", date), more = arm * ((1 + muscle / 100) ** MUSCLE.arm - 1);
+    const arm = near("arm_left", date), more = arm * ((1 + muscle / 100) ** BUILD.arm - 1);
     $("muscletext").textContent = muscle ? `${signed(muscle, 0)}% (arms ${signed(more, 1)}\u00a0cm)` : "as measured";
-    const girth = near("waist", date) * ((1 + fat / 100) ** FAT.waist - 1);
+    const girth = near("waist", date) * ((1 + fat / 100) ** FATTEN.waist - 1);
     $("fattext").textContent = fat ? `${signed(fat, 0)}% (waist ${signed(girth, 1)}\u00a0cm)` : "as measured";
     if (!real(model) && site && isFold(site)) site = "waist";
     const both = compared();

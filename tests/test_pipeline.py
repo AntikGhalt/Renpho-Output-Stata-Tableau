@@ -175,3 +175,23 @@ def test_forecast_bands_follow_the_past_errors():
     errors = [("2026-01-01", a, r) for a in (1, 2) for r in np.linspace(0, 4, 101)]
     v, w95, w80, w50 = build._bands(forecast, errors, 1, False)[1]
     assert (w95, w80, w50) == (3.8, 3.2, 2.0)        # the percentiles of the errors
+
+
+def test_sex_and_height_come_from_the_profile_or_the_scale():
+    rows = [{"timeStamp": 2, "weight": 60.0, "bmi": 22.04, "gender": 0, "height": 165}]
+    assert fetch.owner({"gender": 0, "height": 165.0}, rows) == {"sex": "female", "height_cm": 165}
+    assert fetch.owner({"gender": 1, "height": 65}, rows) == {"sex": "male", "height_cm": 165.1}     # inches
+    assert fetch.owner({}, rows) == {"sex": "female", "height_cm": 165}
+    assert fetch.owner({"gender": 7, "height": 0}, [{"timeStamp": 1, "weight": 60.0, "bmi": 22.04}]) == {"sex": None, "height_cm": 165.0}
+    assert fetch.owner(None, [{"timeStamp": 1, "weight": 60.0}]) == {"sex": None, "height_cm": None}
+
+
+def test_profile_keeps_what_is_missing_or_locked(tmp_path, monkeypatch):
+    monkeypatch.setattr(load, "PROFILE_JSON", tmp_path / "profile.json")
+    assert load.read_profile() == {}
+    load.write_profile({"sex": "female", "height_cm": 165})
+    load.write_profile({"sex": None, "height_cm": 166})
+    assert load.read_profile() == {"sex": "female", "height_cm": 166}
+    load.PROFILE_JSON.write_text('{"sex": "male", "height_cm": 180, "locked": true}')
+    load.write_profile({"sex": "female", "height_cm": 165})
+    assert load.read_profile()["sex"] == "male"

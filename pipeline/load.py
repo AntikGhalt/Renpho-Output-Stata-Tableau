@@ -4,6 +4,7 @@ data/renpho.csv      one row per weigh-in on the Renpho scale
 data/girths.csv     one row per tape session, in cm (optional)
 data/thickness.csv  skinfolds in cm, typed in by hand; source is measured or imputed
 data/google_fit.csv  lowest weight per day before the Renpho scale (2014-2021)
+data/profile.json    sex and height of the owner, for the 3D body
 data/reading.json    bulk, cut and stable periods as read by Claude in chat
 """
 import json
@@ -17,6 +18,7 @@ GIRTHS_CSV = DATA / "girths.csv"
 THICKNESS_CSV = DATA / "thickness.csv"
 FIT_CSV = DATA / "google_fit.csv"
 READING_JSON = DATA / "reading.json"
+PROFILE_JSON = DATA / "profile.json"
 
 # First day measured on the Renpho scale. Google Fit is used only before it.
 RENPHO_START = pd.Timestamp("2021-03-17")
@@ -101,6 +103,18 @@ def read_thickness():
 
 def read_reading():
     return json.loads(READING_JSON.read_text())
+
+
+def read_profile():
+    """Sex ("male" or "female") and height in cm: from Renpho, or written by hand with "locked": true."""
+    return json.loads(PROFILE_JSON.read_text()) if PROFILE_JSON.exists() else {}
+
+
+def write_profile(new):
+    """Keep what Renpho says, unless the file was locked by hand. A missing value changes nothing."""
+    old = read_profile()
+    if not old.get("locked"):
+        PROFILE_JSON.write_text(json.dumps({**old, **{k: v for k, v in new.items() if v}}) + "\n")
 
 
 def write_girths(frame):
