@@ -21,21 +21,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
 
+      # A file that cannot be read stays in the folder and is reported. It does not stop the download.
       - name: Add exports from data/inbox
+        id: inbox
         run: |
           shopt -s nullglob
-          files=(data/inbox/*.csv)
-          if [ ${#files[@]} -gt 0 ]; then
-            python -m pipeline.update --import "${files[@]}"
-            rm -- "${files[@]}"
-          fi
+          for file in data/inbox/*.csv; do
+            if python -m pipeline.update --import "$file"; then
+              rm -- "$file"
+            else
+              echo "::error::A file in data/inbox could not be added. Remove or replace it: see the log of this step."
+              echo "bad=yes" >> "$GITHUB_OUTPUT"
+            fi
+          done
 
       - name: Download from Renpho
         if: github.event_name != 'push'
@@ -59,3 +64,8 @@ jobs:
           git commit -m "Update measurements"
           git pull --rebase
           git push
+
+      # Somebody has just added the file, so the run shows as failed. The weekly run only reports it.
+      - name: Report a file that could not be added
+        if: github.event_name == 'push' && steps.inbox.outputs.bad == 'yes'
+        run: exit 1

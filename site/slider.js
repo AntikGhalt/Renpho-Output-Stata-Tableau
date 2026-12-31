@@ -1,5 +1,5 @@
 /* The period slider: weigh-ins per month, two handles and a movable selection. */
-import { $, el, s, ms, month, monthIndex, monthStart, showTip, hideTip } from "./lib.js";
+import { $, el, s, month, monthIndex, monthStart, showTip, hideTip } from "./lib.js";
 
 const LEAST = 3;                                   // shortest selection, in months
 
