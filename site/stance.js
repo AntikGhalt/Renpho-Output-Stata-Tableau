@@ -139,7 +139,7 @@ export function makeStance(rest, arm, joint, elbow, guide = rest, woman = false)
 /* After the tape: relaxed thighs touch under the fork, then part in a narrow V down to the knees. Each leg moves as
    a whole at each height, so its girth stays. */
 const APART = curve([[46, 3.4], [56, 2.8], [66, 1], [73, -.35], [90, -.35]]);    // half the space between the legs, cm
-export function closeLegs(p, arm, model) {
+export function closeLegs(p, arm, model, grown = 0) {
   const FROM = 44, SIZE = 42, n = arm.length, near = new Float32Array(SIZE).fill(99), move = new Float32Array(SIZE);
   for (let i = 0; i < n; i++) { const b = Math.floor(p[i * 3 + 1]) - FROM; if (arm[i] < 20) for (let k = Math.max(0, b - 1); k <= Math.min(SIZE - 1, b + 1); k++) near[k] = Math.min(near[k], Math.abs(p[i * 3])); }
   for (let k = 0; k < SIZE; k++) move[k] = Math.max(-1.5, Math.min(2.5, near[k] - APART(k + FROM + .5)));
@@ -151,11 +151,11 @@ export function closeLegs(p, arm, model) {
     const rest = 1.3 * step(ax - by, 3.2, .8) * step(y, 84, 82) * step(y, 72, 77);     // the last of the opening under the fork, filled from the inside
     p[j] -= Math.sign(p[j]) * Math.min(by + rest, ax) * step(ax, 0, .3);
   }
-  flatten(p, arm, model);
+  flatten(p, arm, model, grown);
 }
 
 /* The front of the shorts is one smooth surface: beside its middle line it takes the depth found a little further out. */
-export function flatten(p, arm, model) {
+export function flatten(p, arm, model, grown = 0) {
   const beside = [], n = arm.length;
   for (let i = 0; i < n; i++) {                     // very large thighs push the middle past itself: each side stays on its own
     const j = i * 3, x = model[j], ax = Math.abs(x);
@@ -164,8 +164,9 @@ export function flatten(p, arm, model) {
   for (let i = 0; i < n; i++) { const [x, y, z] = p.subarray(i * 3, i * 3 + 3), ax = Math.abs(x); if (arm[i] < 20 && model[i * 3 + 2] > 3 && y > 80 && y < 108 && ax > 2.6 && ax < 4.8) beside.push([y, z]); }
   if (!beside.length) return;
   const depth = y => { let t = 0, w = 0, ty = 0, yy = 0, yz = 0; for (const [a, z] of beside) { const d = a - y, g = Math.exp(-d * d / 4); w += g; t += g * z; ty += g * d; yy += g * d * d; yz += g * d * z; } return (yy * t - ty * yz) / (w * yy - ty * ty); };   // a straight line through the points near this height
+  const top = 98 - 6 * step(grown, .04, .14);       // a belly that has grown hangs over the shorts: it keeps its own curve
   for (let i = 0; i < n; i++) {
-    const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, 104, 98) : 0;
+    const j = i * 3, y = p[j + 1], z = p[j + 2], share = arm[i] < 20 && model[j + 2] > 3 ? step(Math.abs(p[j]), 4.8, 2.4) * step(y, 84, 89) * step(y, top + 6, top) : 0;
     if (share) p[j + 2] += share * Math.max(-6, Math.min(6, depth(y) - z));
   }
 }

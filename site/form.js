@@ -53,7 +53,7 @@ export function bodyForm(size, second = false, sex = "male") {
   // The Realistic model stands differently, and only a soft body gets the rounder belly.
   const thigh = (size("thigh_left") + size("thigh_right")) / 2;       // large by itself, or for these hips
   const large = { thigh: clamp(Math.log(thigh / usual.thigh), 0, .35), full: clamp(1.8 * Math.log(thigh / size("hips") / usual.share), 0, .35) };
-  const stance = second ? { ...large, belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
+  const stance = second ? { ...large, grown: woman ? 0 : wide, belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
   if (second) relief.push(1);                       // shade that shows the two halves of the seat
   return { amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
 }
