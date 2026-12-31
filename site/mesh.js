@@ -149,12 +149,12 @@ export async function loadBody() {
       put(n, w[n]);
     }
     if (how) {                                      // closing the legs changes the thigh a little: take that off first
-      const open = p.slice(), thighs = names.filter(n => n.startsWith("thigh"));
+      const open = p.slice(), limbs = names.filter(n => /^(thigh|calf)/.test(n));
       for (let round = 0; ; round++) {
         p.set(open);
-        if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the thighs
+        if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the limbs
         closeLegs(p, arm);
-        const off = thighs.map(n => [n, goal[n] - around(p, n)]);
+        const off = limbs.map(n => [n, goal[n] - around(p, n)]);
         if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
         for (const [n, d] of off) {
           const before = around(open, n), side = Math.sign(d);
@@ -245,7 +245,9 @@ void main() {
   bool isEye = K.x > 1.5;
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
-  float shorts = smoothstep(68.2, 68.7, R.y) * (1. - smoothstep(97., 97.5, R.y)) * step(K.x, .5);
+  float legs = 68.2, seam = seat > 0. ? 1.3 : 2.;                             // where the shorts end
+  if (seat > 0.) { float q = abs(R.x) - 9.; legs = 85. - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., R.z); }
+  float shorts = smoothstep(legs, legs + .5, R.y) * (1. - smoothstep(97., 97.5, R.y)) * step(K.x, .5);
   vec3 c = mix(skin, cloth, shorts);
   if (look > 1.5) {                               // flat drawing with one shadow tone
     gl_FragColor = vec4(c * (dot(n, normalize(vec3(-.5, .35, .8))) > .3 ? 1. : .86), 1.); return;
@@ -264,17 +266,21 @@ void main() {
     g *= mix(1., .35, shorts);
     g = vec3(g.x * view.x + g.z * view.y, g.y, g.z * view.x - g.x * view.y); g -= dot(g, n) * n;
     float size = length(g); n = normalize(n - g * min(1., 1.1 / max(size, .001)));
-    if (seat > 0.) n = normalize(vec3(n.x, n.y * (1. - .45 * seat * shorts), n.z));     // cloth softens the shade under the seat
+    if (seat > 0.) {                              // cloth softens the shade under the seat, and spans the cleft instead of following it
+      vec3 across = vec3(view.x, 0., -view.y);
+      n -= across * dot(n, across) * .65 * seat * shorts * smoothstep(0., -4., R.z) * line(R.x, 2.6) * smoothstep(85., 89., R.y);
+      n = normalize(vec3(n.x, n.y * (1. - .45 * seat * shorts), n.z));
+    }
     key = dot(n, normalize(vec3(-.55, .6, .6)));
     open *= clamp(1. + .35 * here, .7, 1.1);
     float trunk_ = step(K.x, .5);                 // shade under the hanging belly and under the seat
     float a_ = abs(R.x);
     open *= 1. - trunk_ * min(.5, .45 * roll) * line(R.y - 96.4, 2.) * smoothstep(-6., 3., R.z);
     open *= 1. - trunk_ * min(.3, .22 * roll) * (line(R.y - 107.2 - .014 * a_ * a_ - .25 * sin(R.x * .45 + 1.), .55) * smoothstep(.8, 2.2, a_) * smoothstep(13., 3., a_) * smoothstep(0., 5., R.z) + .6 * line(R.y - 109.6 - .4 * min(R.z + 2., 0.), .6) * smoothstep(10., 14., a_) * smoothstep(5., 0., R.z));
-    open = mix(open, max(open, .82), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
+    open = mix(open, max(open, .82 + .1 * seat), shorts * smoothstep(0., -5., R.z));   // cloth stretches between the buttocks, so little shade gathers there
     float under_ = 90.9 - 6.6 * sqrt(max(.02, 1. - pow(max(a_ - 6.4, 0.) / 10.6, 2.))) - 1.5 * seat;       // the fold under the seat rises outwards
     open *= 1. - trunk_ * min(.5, .02 + .3 * roll + .06 * seat) * line(R.y - under_, .9 + 1.2 * seat) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
-    open *= 1. - seat * .22 * trunk_ * line(R.x, 1.2) * smoothstep(82., 86., R.y) * smoothstep(100., 95., R.y) * smoothstep(0., -4., R.z);   // between its two halves
+    open *= 1. - seat * trunk_ * (.16 * line(R.x, 1.) + .3 * line(R.x, 1.6) * smoothstep(91., 86., R.y)) * smoothstep(81., 85., R.y) * smoothstep(96., 92., R.y) * smoothstep(0., -4., R.z);   // between its two halves
   }
   open = mix(open, max(open, .55), smoothstep(150., 155., R.y));
   float x = abs(R.x);
@@ -304,8 +310,8 @@ void main() {
     c = mix(c, c * vec3(.90, .90, .92), front * smoothstep(eye.y - 5., eye.y - 7.5, R.y) * smoothstep(eye.y - 13., eye.y - 10.5, R.y) * .55 * (1. - lips));   // beard shadow
     foldy = fine - .5;
   } else if (!isEye) {
-    float band = smoothstep(94.3, 94.5, R.y), hem = smoothstep(70.3, 70.1, R.y);
-    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, abs(R.y - 94.3)) - .12 * smoothstep(.22, .0, abs(R.y - 70.2)) + .03 * hem;
+    float band = smoothstep(94.3, 94.5, R.y), hem = smoothstep(legs + seam + .1, legs + seam - .1, R.y);
+    c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, abs(R.y - 94.3)) - .12 * smoothstep(.22, .0, abs(R.y - legs - seam)) + .03 * hem;
   }
   c = mix(c, vec3(.16, .12, .10) * (.85 + .4 * noise(R * vec3(9., 2.5, 9.))), max(hair * .88, brow * .75));
   if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }

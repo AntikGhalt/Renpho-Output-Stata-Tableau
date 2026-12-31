@@ -21,8 +21,8 @@ function curve(points) {
   };
 }
 const SPINE = curve([[60, 0], [86, .3], [106, -.6], [126, -.2], [146, -.2], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
-const LOW = 5.5, SHORT = .06, CLOSE = .75, BEND = .3;   // fingers: share of the spread taken away, and bend in radians
-const WIDTH = curve([[74, .98], [86, .97], [95, .94], [102, .965], [112, .99], [122, 1]]);      // share of the width that stays
+const LOW = 4.8, SHORT = .06, CLOSE = .75, BEND = .3;   // fingers: share of the spread taken away, and bend in radians
+const WIDTH = curve([[74, .98], [86, .97], [95, .965], [102, .97], [112, .99], [122, 1]]);      // share of the width that stays
 
 /* The model's fingers are stretched and spread. This closes them and bends them a little, as a change of each point. */
 function relaxed(rest, arm, elbow) {
@@ -85,43 +85,39 @@ export function makeStance(rest, arm, joint, elbow) {
       const front = step(z, -1, 7), back = step(z, 1, -6), middle = Math.exp(-((ax / 15) ** 4));
       p[j] *= 1 + (WIDTH(y) - 1) * trunk;
       p[j + 2] += trunk * SPINE(y) + a * SPINE(joint[1]);
-      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * 2.5 * bell(y, 88, 12, 9);
-      const far = ((ax - 7.2) / (ax < 7.2 ? 10 : 10)) ** 2 + ((y - 86.5) / (y < 86.5 ? 15 : 13)) ** 2;       // each half of the seat is a ball
-      p[j + 2] -= trunk * back * seat * 4.7 * Math.max(0, 1 - far) ** 1.4;
-      p[j] += side * trunk * seat * 1.1 * bell(y, 86, 7, 8) * step(ax, 8, 15);        // and the hips curve out beside it
+      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * 2.5 * Math.min(1, 1.7 * belly - .7) * bell(y, 88, 12, 9);
+      const far = ((ax - 7.2) / (ax < 7.2 ? 15 : 10)) ** 2 + ((y - 88.8) / (y < 88.8 ? 7.3 : 10.5)) ** 2;       // each half of the seat is a ball
+      p[j + 2] -= trunk * step(z, 2, -3) * seat * 3.5 * Math.max(0, 1 - far) ** 1.4;
+      p[j] += side * trunk * seat * .8 * bell(y, 86, 5, 6) * step(ax, 8, 15);        // and the hips curve out beside it
+      p[j + 2] += trunk * back * 1.2 * bell(y, 100, 5, 7);                      // flatter above it
       p[j + 2] += trunk * middle * (front * 1.3 * bell(y, 124, 9, 9) - back * 1.3 * bell(y, 116, 8, 13));   // a deeper rib cage
-      p[j + 1] -= 1.1 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
+      p[j + 1] -= .3 * (a + trunk * step(ax, 7, 21) * step(y, 124, 140));       // shoulders slope
       p[j + 2] += trunk * (2 * step(z, -5, 5) - 1) * 1.1 * bell(y, 70, 16, 8) * step(ax, 1, 5);     // thighs deeper than wide
-      const full = .13 * trunk * bell(y, 60, 14, 13);                           // fuller down to the middle of the thigh
-      p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * full; p[j + 2] += z * full;
+      const full = -.07 * trunk * bell(y, 73, 10, 8);                           // slimmer below the tape, so the thigh tapers from there
+      p[j] += side * (ax - 9 - Math.max(0, 88 - y) * .2) * full * .8; p[j + 2] += z * full;
       // The legs come together: moved across, not turned, so that the feet stay flat.
-      const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .155 * step(ax, 0, 3);
+      const leg = trunk * Math.max(0, 91 - Math.max(y, 7)), way = leg * leg / (leg + 3) * .13 * step(ax, 0, 3);
       if (way) p[j] = side * Math.max(.12, side * p[j] - way) * (1 - .4 * step(ax, 11, 3) * bell(y, 78, 14, 7));
-      // The seat and the fork are lower than in the model: what lies between waistband and knee moves down.
-      p[j + 1] -= trunk * LOW * bell(y, 85, 11, 5.5);
+      // The fork, and the level where the thigh is measured, are lower than in the model. The seat ends above that level.
+      p[j + 1] -= trunk * LOW * bell(y, 84, 13, 6);
     }
     return p;
   };
 }
 
-/* After the tape: relaxed thighs touch, from the fork down to about their middle. Each leg moves as a whole at
-   each height, so its girth stays. */
+/* After the tape: relaxed thighs touch under the fork, then part in a narrow V down to the knees. Each leg moves as
+   a whole at each height, so its girth stays. */
+const APART = curve([[46, 2.7], [56, 2.2], [66, .7], [73, -.35], [90, -.35]]);    // half the space between the legs, cm
 export function closeLegs(p, arm) {
-  const FROM = 58, SIZE = 28, n = arm.length;
-  const inner = () => {                             // how far the inside of the legs is from the middle, per cm of height
-    const near = new Float32Array(SIZE).fill(99);
-    for (let i = 0; i < n; i++) { const b = Math.floor(p[i * 3 + 1]) - FROM; if (arm[i] < 20) for (let k = Math.max(0, b - 1); k <= Math.min(SIZE - 1, b + 1); k++) near[k] = Math.min(near[k], Math.abs(p[i * 3])); }
-    return near;
-  };
-  const each = f => { for (let i = 0; i < n; i++) { const j = i * 3; if (arm[i] <= 20 && p[j + 1] < 86) p[j] -= Math.sign(p[j]) * f(p[j + 1], Math.abs(p[j])); } };
-  let near = inner(), gap = 0;                      // one move for all of the upper thigh keeps its outline smooth
-  for (let y = 66; y < 76; y++) gap += Math.max(0, near[y - FROM] + .4) / 10;      // a little into each other, as soft thighs press together
-  each((y, ax) => gap * step(y, 86, 77) * (.45 + .55 * step(y, 35, 62)) * step(ax, 0, .5));
-  near = inner();                                   // what is still open under the fork is filled from the inside
-  each((y, ax) => {
-    const h = y - .5 - FROM, b = Math.floor(h);
-    if (b < 0 || b > SIZE - 2) return 0;
-    const open = Math.max(0, near[b] + (near[b + 1] - near[b]) * (h - b) + .35);
-    return Math.min(open, 2) * step(ax, 6, 1) * step(y, 64, 70) * step(ax, 0, .3);
-  });
+  const FROM = 44, SIZE = 42, n = arm.length, near = new Float32Array(SIZE).fill(99), move = new Float32Array(SIZE);
+  for (let i = 0; i < n; i++) { const b = Math.floor(p[i * 3 + 1]) - FROM; if (arm[i] < 20) for (let k = Math.max(0, b - 1); k <= Math.min(SIZE - 1, b + 1); k++) near[k] = Math.min(near[k], Math.abs(p[i * 3])); }
+  for (let k = 0; k < SIZE; k++) move[k] = Math.max(-1.5, Math.min(2.5, near[k] - APART(k + FROM + .5)));
+  const soft = Array.from(move, (_, k) => { let t = 0, w = 0; for (let d = -5; d <= 5; d++) { const q = move[Math.max(0, Math.min(SIZE - 1, k + d))], g = Math.exp(-d * d / 9); t += q * g; w += g; } return t / w; });
+    for (let i = 0; i < n; i++) {
+    const j = i * 3, y = p[j + 1], ax = Math.abs(p[j]);
+    if (arm[i] > 20 || y > 86) continue;
+    const h = Math.max(0, Math.min(SIZE - 1.001, y - .5 - FROM)), b = Math.floor(h), by = (soft[b] + (soft[b + 1] - soft[b]) * (h - b)) * step(y, 86, 80) * step(y, 8, 44);
+    const rest = 1.3 * step(ax - by, 3.2, .8) * step(y, 84, 82) * step(y, 72, 77);     // the last of the opening under the fork, filled from the inside
+    p[j] -= Math.sign(p[j]) * Math.min(by + rest, ax) * step(ax, 0, .3);
+  }
 }
