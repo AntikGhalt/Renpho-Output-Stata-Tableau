@@ -38,7 +38,7 @@ export function bodyForm(size, second = false, sex = "male") {
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
   const roll = amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
-  if (woman) { amounts.roll *= .3; amounts.muscle_arm *= .6; amounts.breast *= .6; }
+  if (woman) { amounts.roll *= 1.0; amounts.flank *= 1.9; amounts.muscle_arm *= .6; amounts.breast *= .6; }
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1) * (woman ? 1.4 : 1); amounts.thin_face = .8 * amounts.thin_belly;
   const loose = clamp(.3 + .7 * soft.belly + 4 * wide, 0, 1);
@@ -49,7 +49,7 @@ export function bodyForm(size, second = false, sex = "male") {
   if (woman) for (const n of ["arm_left", "arm_right", "shoulders", "chest", "calf_left", "calf_right"]) mix[n].muscle *= .5;
   // Lines of the muscles and the bones under thin skin, drawn with light only.
   const show = (part, k) => clamp(k * amounts[(part[0] === "b" ? "thin_" : "muscle_") + part.slice(1)] * Math.exp(-2 * soft[part.slice(1)]), 0, 1);
-  const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), amounts.roll];
+  const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), amounts.roll * (woman ? .9 : 1)];
   // The Realistic model stands differently, and only a soft body gets the rounder belly.
   const thigh = (size("thigh_left") + size("thigh_right")) / 2;       // large by itself, or for these hips
   const large = { thigh: clamp(Math.log(thigh / usual.thigh), 0, .35), full: clamp(1.8 * Math.log(thigh / size("hips") / usual.share), 0, .35) };
