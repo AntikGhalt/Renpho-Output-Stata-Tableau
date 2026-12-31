@@ -38,7 +38,7 @@ button:focus-visible, select:focus-visible, summary:focus-visible, .chart svg:fo
 .legend button[aria-pressed=false] .key { background:var(--axis); }
 .chart { margin-top:10px; }
 select { font:inherit; min-height:36px; margin-left:4px; padding:4px 8px; color:var(--ink); background:var(--surface); border:1px solid var(--axis); border-radius:8px; }
-.chart svg { display:block; width:100%; touch-action:pan-y; }
+.chart svg { display:block; width:100%; touch-action:pan-y pinch-zoom; }
 svg text { font-size:12px; fill:var(--ink2); font-variant-numeric:tabular-nums; }
 svg text.strong { fill:var(--ink); font-weight:600; }
 #tip { position:fixed; pointer-events:none; z-index:5; background:var(--surface); border:1px solid var(--axis); border-radius:8px; padding:8px 10px; font-size:.8125rem; box-shadow:0 4px 14px rgba(0,0,0,.14); max-width:260px; }
@@ -66,7 +66,7 @@ h3 { font-size:.95rem; margin:0; }
 .controls .legend { margin-top:0; }
 .picks button[aria-pressed=true], .segmented button[aria-pressed=true] { background:var(--ink); color:var(--surface); border-color:var(--ink); }
 .segmented { display:flex; } .segmented button:first-child { border-radius:8px 0 0 8px; } .segmented button:last-child { border-radius:0 8px 8px 0; margin-left:-1px; }
-#slider { margin:6px 0 0; } #slider svg { display:block; width:100%; user-select:none; -webkit-user-select:none; touch-action:pan-y; }
+#slider { margin:6px 0 0; } #slider svg { display:block; width:100%; user-select:none; -webkit-user-select:none; touch-action:pan-y pinch-zoom; }
 #slider .grab { cursor:grab; } #slider .grab:active { cursor:grabbing; }
 #slider .handle { cursor:ew-resize; outline:none; }
 #slider .handle:focus-visible .grip { stroke:var(--ink); stroke-width:2.5; }
@@ -76,7 +76,7 @@ h3 { font-size:.95rem; margin:0; }
 .panel .head { align-items:center; }
 .bar { cursor:pointer; outline:none; }
 .bar:focus-visible .frame { stroke:var(--ink); stroke-width:2; }
-#figure { position:relative; margin:12px auto 0; max-width:100%; min-height:300px; cursor:grab; touch-action:pan-y; user-select:none; -webkit-user-select:none; } #figure:active { cursor:grabbing; }
+#figure { position:relative; margin:12px auto 0; max-width:100%; min-height:300px; cursor:grab; touch-action:pan-y pinch-zoom; user-select:none; -webkit-user-select:none; } #figure:active { cursor:grabbing; }
 #figure canvas, #figure .labels { position:absolute; inset:0; } #figure svg { display:block; }
 .segmented button:not(:first-child):not(:last-child) { border-radius:0; margin-left:-1px; }
 .site { cursor:pointer; outline:none; } .site:focus-visible text.strong { text-decoration:underline; } @media (hover:hover) { .site:hover text.strong { text-decoration:underline; } }
@@ -208,7 +208,8 @@ html:not(.keys) :focus { outline:none; } html:not(.keys) .bar:focus .frame { str
 .method ul { margin:6px 0 0; padding-left:20px; } .method li { margin:3px 0 0; } .method details { margin:10px 0 0; }
 
 /* Phone or computer view (view.js). On the small computer view the button is larger, to be easy to touch. */
+header:has(#viewswitch) { display:flow-root; }
 #viewswitch { float:right; display:inline-flex; align-items:center; gap:6px; margin:0 0 4px 12px; min-height:34px; padding:4px 10px; font-size:.8125rem; } #viewswitch[hidden] { display:none; }
-.computer #viewswitch { min-height:64px; padding:10px 20px; font-size:1.5rem; gap:12px; } .computer #viewswitch svg { width:30px; height:30px; }
+.computer #viewswitch { min-height:92px; padding:12px 26px; font-size:1.9rem; gap:12px; } .computer #viewswitch svg { width:30px; height:30px; }
 .shell, .shell body { margin:0; padding:0; height:100%; overflow:hidden; } .shell main, .shell body > :not(iframe) { display:none; }
 .shell iframe { position:fixed; top:0; left:0; border:0; transform-origin:0 0; }

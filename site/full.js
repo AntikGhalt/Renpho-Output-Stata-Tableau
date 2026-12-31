@@ -3,7 +3,7 @@ import { $, el, s } from "./lib.js";
 
 const CARDS = [["weightcard", true], ["bulkcard", true], ["tapecard", false], ["comparecard", false]];   // true: keep the period slider
 const CHARTS = { weightcard: "weight", bulkcard: "periods", tapecard: "part", comparecard: "years" };
-const outer = top !== self && new URLSearchParams(location.search).get("view") === "phone" ? parent.document : document;   // in the framed phone view (view.js) the page around it goes full screen
+const outer = top !== self && new URLSearchParams(location.search).get("view") ? parent.document : document;   // in a framed view (view.js) the page around it goes full screen
 let now = -1, redraw = () => {}, back = null, lying = false, entered = 0;
 
 /* A phone lying down, and any phone. There the chart gets the screen, and everything else scrolls with it. */
