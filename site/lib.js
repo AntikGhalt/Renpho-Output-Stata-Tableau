@@ -48,9 +48,9 @@ export function ticks(lo, hi, n) {
   return out;
 }
 
-export function frame(host, height, lo, hi, x0, x1, label) {
+export function frame(host, height, lo, hi, x0, x1, label, tail = 12) {
   const W = Math.max(280, host.clientWidth), T = 14, B = 26, marks = ticks(lo, hi, height > 260 ? 6 : 4), slim = W < 520;
-  const L = slim ? 9 + 6.7 * Math.max(...marks.map(v => String(v).length)) : 38, R = slim ? 12 : 48;   // on a phone the lines take the whole width
+  const L = slim ? 9 + 6.7 * Math.max(...marks.map(v => String(v).length)) : 38, R = slim ? tail : 48;   // on a phone the lines take the whole width
   const svg = s("svg", { viewBox: `0 0 ${W} ${height}`, height, role: "img", "aria-label": label, tabindex: 0 });
   const x = t => L + (x1 > x0 ? (t - x0) / (x1 - x0) : .5) * (W - L - R);
   const y = v => T + (hi - v) / (hi - lo || 1) * (height - T - B);
@@ -105,17 +105,18 @@ export function lineChart(host, lines, opt) {
   const [x0, x1] = opt.domain || [Math.min(...times), Math.max(...times, opt.until || -Infinity)];
   const pad = Math.max((Math.max(...vals) - Math.min(...vals)) * Math.max(0.08, opt.main ? 23 / Math.max(60, opt.height - 86) : 0), 0.3);   // room for a value over the highest and under the lowest point
   const lo = Math.min(Math.min(...vals) - pad, opt.hold?.lo ?? Infinity), hi = Math.max(Math.max(...vals) + pad, opt.hold?.hi ?? -Infinity);
-  const f = frame(host, opt.height, lo, hi, x0, x1, opt.label);
+  const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
+  // Several last values stand beside their points, so that they do not cover the lines; a single one stands over its point.
+  const f = frame(host, opt.height, lo, hi, x0, x1, opt.label, opt.main && lines.filter(l => later ? l.next?.length : !l.quiet).length > 1 ? 38 : 12);
   f.tick = (t, text) => s("text", { x: f.x(t), y: f.height - 6, "text-anchor": "middle" }, text);
   if (opt.axis) opt.axis(f, x0, x1); else timeAxis(f, x0, x1);
   const ends = [], over = [], taken = [];                      // the places of the values written on the chart
   // An end value stands after its point, or over it where the chart ends.
   const endText = (x, cy, gap, text) => {
-    const after = x + gap + 38 <= f.W, y = after ? cy + 4 : Math.max(12, cy - 9), wide = text.length * 7;
+    const after = x + gap + text.length * 7 <= f.W, y = after ? cy + 4 : Math.max(12, cy - 9), wide = text.length * 7;
     taken.push(after ? [x + gap, y - 10, x + gap + wide, y + 2] : [f.W - 2 - wide, y - 10, f.W - 2, y + 2]);
     over.push(s("text", after ? { x: x + gap, y, class: "strong" } : { x: f.W - 2, y, "text-anchor": "end", class: "strong" }, text));
   };
-  const ahead = lines.some(l => l.next?.length), newest = Math.max(...lines.flatMap(l => l.points.at(-1)[0])), later = lines.some(l => l.next?.length && l.next.at(-1)[0] > newest);
   for (const l of [...faint, ...lines]) {
     const draw = (points, dash) => f.svg.append(s("path", { d: points.map((p, i) => `${i ? "L" : "M"}${f.x(p[0]).toFixed(1)},${f.y(p[1]).toFixed(1)}`).join(""),
       fill: "none", stroke: l.color, "stroke-width": l.faint ? 1.5 : 2, "stroke-opacity": l.faint ? .4 : 1, "stroke-linejoin": "round", "stroke-linecap": "round", ...(dash ? { "stroke-dasharray": dash } : {}) }));
@@ -202,7 +203,7 @@ function mainPoints(f, lines, all, taken, opt, range) {
   const put = (p, away, ups, over) => {
     const [x, y] = at([p.t, p.v]), text = opt.value(p.v), half = text.length * 3.5;
     const spots = ups.flatMap(up => away.flatMap(d => [0, -10, 10, -20, 20].map(dx => [x + dx, up ? y - d - 11 : y + d, up, d])));
-    const k = free(spots.map(([cx, t]) => [cx - half, t, cx + half, t + 11]), taken, over ? [] : ways, room);
+    const k = free(spots.map(([cx, t]) => [cx - half, t, cx + half, t + 11]), taken, over ? [] : ways, room, lines.length > 1 ? 5 : 1);
     if (k < 0) return false;
     const [cx, t, up, d] = spots[k];
     taken.push([cx - half, t, cx + half, t + 11]); placed.push(x);
@@ -210,20 +211,37 @@ function mainPoints(f, lines, all, taken, opt, range) {
     f.svg.append(s("circle", { cx: x, cy: y, r: 3, fill: p.l.color }), s("text", { x: cx, y: t + 10, "text-anchor": "middle", class: "main strong" }, text));
     return true;
   };
-  const kinds = lines.filter(l => l.points.length > 1).map(l => ({ l, ...split(l.points, range) })), own = k => kinds.flatMap(q => q[k].map(p => ({ ...p, l: q.l })));
+  const kinds = lines.filter(l => l.points.length > 1).map(l => ({ l, ...split(l.points, range) })), own = k => kinds.flatMap(q => q[k].map(p => ({ ...p, l: q.l, x: f.x(p.t), y: f.y(p.v) })));
+  // Lines that run close together turn at the same time: only the highest of their highs and the lowest of their lows may have a value.
+  const several = lines.length > 1, near = (p, q, dx, dy) => p.high === q.high && Math.abs(p.x - q.x) < dx && Math.abs(p.y - q.y) < dy;
+  const every = [...own("main"), ...own("small")];
+  const best = list => several ? list.filter(p => !every.some(q => q.l !== p.l && near(p, q, 14, 60) && (p.high ? q.v > p.v : q.v < p.v) && q.size > p.size / 3)) : list;
+  const main = best(own("main")), small = best(own("small")), told = [];
+  const write = (p, away, ups, over) => {
+    if (several && told.some(q => near(p, q, 31, 60))) return false;
+    if (!put(p, away, ups, over)) return false;
+    told.push(p);
+    return true;
+  };
   let left = Math.max(8, Math.min(14, Math.round(f.W / 42)));       // more would hide the main ones
-  for (const p of own("main").sort((a, b) => b.size - a.size)) if (left && put(p, [6, 11], [p.high])) left--;
+  for (const p of main.sort((a, b) => b.size - a.size)) if (left && write(p, [6, 11], [p.high])) left--;
   // The empty parts. A small high or low is better than any other point, and the middle is better than the sides.
-  const rest = [...own("main"), ...own("small"), ...lines.flatMap(l => l.points.map(([t, v]) => ({ t, v, l, size: -1, high: true })))].map(p => ({ ...p, x: f.x(p.t) }));
-  const wide = Math.max(62, Math.min(105, f.W / 9)), xs = rest.map(p => p.x), first = Math.min(...xs), last = Math.max(...xs), closed = new Set();
-  for (let turn = 0; turn < 40; turn++) {
-    const marks = [first - wide * .45, ...placed.filter(x => x >= first && x <= last), last + wide * .45].sort((a, b) => a - b);
-    const gap = marks.slice(1).map((b, i) => [marks[i], b]).filter(([a, b]) => b - a > wide && !closed.has(`${a},${b}`)).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0];
-    if (!gap) break;
-    const [a, b] = gap, near = rest.map(p => ({ ...p, score: Math.min(p.x - a, b - p.x) / (b - a) * 2 + (p.size < 0 ? 0 : .35 + Math.min(1, p.size) * .5) })).filter(p => Math.min(p.x - a, b - p.x) > (b - a) * .25 && placed.every(x => Math.abs(x - p.x) > 8) && (p.size > 0 || b - a > wide * 1.5)).sort((p, q) => q.score - p.score);
-    const ways2 = p => p.size < 0 ? [true, false] : [p.high];
-    if (![[6, 11], [18], [28], [40], [54]].some(away => near.some(p => put(p, away, ways2(p)))) && !near.some(p => put(p, [6, 11, 18, 28], [p.high, !p.high], true))) closed.add(`${a},${b}`);
-  }
+  const wide = Math.max(62, Math.min(105, f.W / 9)), xs = lines.flatMap(l => l.points.map(p => f.x(p[0]))), first = Math.min(...xs), last = Math.max(...xs);
+  const plain = lines.flatMap(l => l.points.map(([t, v]) => ({ t, v, l, size: -1, high: true, x: f.x(t), y: f.y(v) })));
+  const fill = (rest, places, wide, far) => {
+    const closed = new Set();
+    for (let turn = 0; turn < 40; turn++) {
+      const at = places(), marks = [first - wide * .45, ...at.filter(x => x >= first && x <= last), last + wide * .45].sort((a, b) => a - b);
+      const gap = marks.slice(1).map((b, i) => [marks[i], b]).filter(([a, b]) => b - a > wide && !closed.has(`${a},${b}`)).sort((a, b) => b[1] - b[0] - a[1] + a[0])[0];
+      if (!gap) return;
+      const [a, b] = gap, here = rest.map(p => ({ ...p, score: Math.min(p.x - a, b - p.x) / (b - a) * (several ? 1 : 2) + (p.size < 0 ? 0 : several ? .3 + Math.min(3, p.size) * .5 + (p.high ? f.height - p.y : p.y) / f.height * 2 : .35 + Math.min(1, p.size) * .5) }))
+        .filter(p => Math.min(p.x - a, b - p.x) > (b - a) * (several ? .2 : .25) && at.every(x => Math.abs(x - p.x) > 8) && (p.size > 0 || b - a > wide * 1.5)).sort((p, q) => q.score - p.score);
+      if (!far.some(away => here.some(p => write(p, away, p.size < 0 ? [true, false] : [p.high]))) && !(far.length > 2 && here.some(p => write(p, [6, 11, 18, 28], [p.high, !p.high], true)))) closed.add(`${a},${b}`);
+    }
+  };
+  // With several lines the highs and the lows each cover the whole chart, so that no part shows only one of them.
+  if (several) for (const high of [true, false]) fill([...main, ...small].filter(p => p.high === high), () => [...told.filter(p => p.high === high).map(p => p.x), tail], wide * 1.1, [[6, 11], [18]]);
+  fill([...main, ...small, ...plain], () => placed, wide, [[6, 11], [18], [28], [40], [54]]);
 }
 
 /* A line across the chart that can be dragged: the day from which the forecast starts. */
