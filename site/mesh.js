@@ -253,6 +253,7 @@ export async function loadBody(sex = "male") {
     const by = k => like[k].map((a, i) => a - p[k][i]), open = by("open"), bent = by("bent"), q = p.slice();
     clear.turn(q, open);
     if (bent.some(Boolean)) bend().hang(q, bent);
+    bend().follow(q, like);
     return q;
   }
 
