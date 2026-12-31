@@ -34,3 +34,9 @@ d["fat_free_kg"] = (d["weight_kg"] * (1 - d["body_fat_pct"] / 100)).round(2)
 d["muscle_kg"] = (d["fat_free_kg"] - d["bone_kg"]).round(2)
 d.to_csv("data/renpho.csv", index=False)
 json.dump({"sex": "female", "height_cm": HEIGHT, "locked": True}, open("data/profile.json", "w"))
+
+page = open("site/index.html").read()
+if "SIMULATED" not in page:
+    page = page.replace("<title>", "<title>SIMULATED: ", 1).replace("<body>", """<body>
+<p style="margin:0;padding:8px 16px;text-align:center;background:#b45309;color:#fff;font:600 14px system-ui">Simulated woman, 172 cm: invented tape, skinfolds and body fat, with the real weights. Not a real person.</p>""", 1)
+    open("site/index.html", "w").write(page)
