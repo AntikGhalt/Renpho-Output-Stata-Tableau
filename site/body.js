@@ -258,8 +258,9 @@ export function makeBody(data, weightNear) {
     controls();
     const high = room($("figure"), 0); if (Math.abs(high - space) > 40 || !high !== !space) space = high;
     if (!gpu) { paint(); start(); return; }
-    if (compared()) gpu.other(shape(base));
-    const goal = shape("now"), from = drawn, id = ++run, t0 = performance.now();
+    const goal = shape("now");
+    if (compared()) gpu.other(body.pose(shape(base), goal));      // its arms follow: a wider body needs more room for them
+    const from = drawn, id = ++run, t0 = performance.now();
     const put = p => { drawn = p; gpu.shape(p); paint(); };
     if (quick || !from || matchMedia("(prefers-reduced-motion: reduce)").matches) { put(goal); return; }
     (function step(now) {                           // morph from the shape on screen

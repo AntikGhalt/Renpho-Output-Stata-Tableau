@@ -107,7 +107,8 @@ export async function loadBody(sex = "male") {
     for (let i = 0; i < m.at.length; i++) for (let c = 0; c < 3; c++) p[m.at[i] * 3 + c] += k * m.by[i * 3 + c];
   };
   const solid = triangles(view(Uint16Array, head.faces)), clear = makeRoom(rest, arm, solid);
-  let limbs = null, stand = null;                                 // made when first needed
+  let limbs = null, stand = null; const bend = () => limbs ??= makeLimbs(rest, arm, joint, elbow(), solid);
+                                 // made when first needed
   const elbow = () => {                             // the arm tape is 52% of the way from the shoulder to the elbow
     const loop = ring(rest, "arm_left"), at = [0, 1, 2].map(c => loop.reduce((t, q) => t + q[c], 0) / loop.length);
     return at.map((v, c) => joint[c] + (v - joint[c]) / .52);
@@ -235,9 +236,9 @@ export async function loadBody(sex = "male") {
     }
     if (woman) spanTop(p, guide, arm);
     const high = names.filter(n => /^(shoulders|chest|arm)/.test(n)), before = high.map(n => around(p, n));
-    if (brawn) { limbs ??= makeLimbs(rest, arm, joint, elbow(), solid); limbs.shape(p, brawn); smoothSides(p, guide, arm, brawn, woman ? 119 : 112); if (belt) level(); }
-    p.open = clear(p, 1 - brawn);
-    if (brawn && Math.max(...p.open)) { limbs.hang(p, p.open.map(a => .6 * brawn * a)); const more = clear(p, 1 - brawn); p.open = p.open.map((a, i) => a + more[i]); }                              // how far each arm opened, left and right, in radians
+    if (brawn) { bend().shape(p, brawn); smoothSides(p, guide, arm, brawn, woman ? 119 : 112); if (belt) level(); }
+    p.open = clear(p, 1 - brawn); p.bent = [0, 0];
+    if (brawn && Math.max(...p.open)) { p.bent = p.open.map(a => .6 * brawn * a); limbs.hang(p, p.bent); const more = clear(p, 1 - brawn); p.open = p.open.map((a, i) => a + more[i]); }                              // how far each arm opened, left and right, in radians
     if (brawn || Math.max(...p.open)) for (let round = 0; round < 3; round++) high.forEach((n, k) => {          // the opened arms change these tapes a little: put that back
       const now = around(p, n), off = before[k] - now, side = off < 0 ? -1 : 1;
       put(n, side); const gain = Math.abs(around(p, n) - now); put(n, side, -1);
@@ -245,6 +246,14 @@ export async function loadBody(sex = "male") {
       if (brawn && belt && k === high.length - 1) level();
     });
     return p;
+  }
+
+  /* The same body with the arms held like those of another one, so that the two can be compared. */
+  function pose(p, like) {
+    const by = k => like[k].map((a, i) => a - p[k][i]), open = by("open"), bent = by("bent"), q = p.slice();
+    clear.turn(q, open);
+    if (bent.some(Boolean)) bend().hang(q, bent);
+    return q;
   }
 
   function normals(p) {
@@ -258,7 +267,7 @@ export async function loadBody(sex = "male") {
     for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     return n;
   }
-  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, gaze, nipple: head.nipple, joint, ring, around, mark, fit, normals };
+  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, gaze, nipple: head.nipple, joint, ring, around, mark, fit, pose, normals };
 }
 
 const VERTEX = `
@@ -324,6 +333,7 @@ float under(vec3 r) {
 float near(vec3 at, float size) { vec3 d = (vec3(abs(R.x), R.yz) - at) / size; return exp(-dot(d, d)); }
 void main() {
   bool isEye = K.x > 1.5 && K.x < 2.5, knot = K.x > 2.5;
+  if (flat_.a > 1.5 && (K.x > .15 || R.y > joint.y - 15.)) discard;   // the line behind an arm starts under the armpit
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
   float legs = 68.2 - 3. * woman, seam = seat > 0. ? 1.3 : 2., waistband = 97. + 3. * woman, hemTop = 9.;          // where the shorts end
@@ -493,6 +503,14 @@ export function makeRenderer(canvas, body) {
           gl.colorMask(true, true, true, true); gl.stencilFunc(gl.NOTEQUAL, 1, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
           gl.uniform4f(U.flat, ...rgb("--s2"), 1); gl.uniform3f(U.grow, 4 / W, 4 / H, shift);
           mesh(old);
+          if (!bare) {                              // and where an arm hides the trunk: the outline of the body without its arms
+            gl.uniform4f(U.joint, ...body.joint, 1); gl.uniform3f(U.grow, 0, 0, shift); gl.uniform4f(U.flat, 0, 0, 0, 1);
+            gl.stencilFunc(gl.ALWAYS, 3, 255); gl.stencilOp(gl.REPLACE, gl.REPLACE, gl.REPLACE); gl.colorMask(false, false, false, false);
+            mesh(old);
+            gl.colorMask(true, true, true, true); gl.stencilFunc(gl.EQUAL, 1, 255); gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
+            gl.uniform4f(U.flat, ...rgb("--s2"), 2); gl.uniform3f(U.grow, 4 / W, 4 / H, shift);
+            mesh(old);
+          }
         }
       }
     },
