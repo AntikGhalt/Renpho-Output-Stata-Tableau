@@ -30,12 +30,12 @@ export function split(points, range) {
 }
 
 /* A free place among some candidates: inside the chart, away from other labels and from every line. Boxes: [left, top, right, bottom]. */
-export function free(boxes, taken, lines, [L, T, R, B]) {
+export function free(boxes, taken, lines, [L, T, R, B], apart = 1) {
   const cuts = ([l, t, r, b], [x1, y1, x2, y2]) => {
     if (Math.max(x1, x2) < l || Math.min(x1, x2) > r) return false;
     const at = x => x1 === x2 ? y1 : y1 + (y2 - y1) * (x - x1) / (x2 - x1), a = x1 === x2 ? y1 : at(Math.max(l, Math.min(x1, x2))), c = x1 === x2 ? y2 : at(Math.min(r, Math.max(x1, x2)));
     return Math.max(a, c) > t && Math.min(a, c) < b;
   };
   return boxes.findIndex(b => b[0] >= L && b[1] >= T && b[2] <= R && b[3] <= B
-    && taken.every(o => b[2] + 4 < o[0] || b[0] - 4 > o[2] || b[3] + 1 < o[1] || b[1] - 1 > o[3]) && !lines.some(s => cuts(b, s)));
+    && taken.every(o => b[2] + 4 < o[0] || b[0] - 4 > o[2] || b[3] + apart < o[1] || b[1] - apart > o[3]) && !lines.some(s => cuts(b, s)));
 }
