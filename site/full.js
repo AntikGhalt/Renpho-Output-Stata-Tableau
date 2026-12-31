@@ -3,6 +3,7 @@ import { $, el, s } from "./lib.js";
 
 const CARDS = [["weightcard", true], ["bulkcard", true], ["tapecard", false], ["comparecard", false]];   // true: keep the period slider
 const CHARTS = { weightcard: "weight", bulkcard: "periods", tapecard: "part", comparecard: "years" };
+const outer = top !== self && new URLSearchParams(location.search).get("view") === "phone" ? parent.document : document;   // in the framed phone view (view.js) the page around it goes full screen
 let now = -1, redraw = () => {}, back = null, lying = false, entered = 0;
 
 /* A phone lying down, and any phone. There the chart gets the screen, and everything else scrolls with it. */
@@ -38,7 +39,7 @@ function show(i) {
   if (first) {                                      // where the browser can, hide its own bars too
     // Where it cannot, full screen stays in the page and the back button leaves it.
     const inPage = () => { if (now >= 0) { history.scrollRestoration = "manual"; history.pushState({ full: true }, ""); } };
-    if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(inPage); else inPage();
+    if (outer.documentElement.requestFullscreen) outer.documentElement.requestFullscreen().catch(inPage); else inPage();
     $("fullnext").focus({ preventScroll: true, focusVisible: false });
   }
   redraw(); fit();
@@ -68,7 +69,7 @@ function leave() {
   $("periodcard").classList.remove("inside"); home();
   document.body.classList.remove("isfull");
   $("fullbar").hidden = true;
-  if (document.fullscreenElement) document.exitFullscreen();
+  if (outer.fullscreenElement) outer.exitFullscreen();
   if (history.state?.full) history.back();
   redraw();
   card.scrollIntoView({ block: "center" });
@@ -88,7 +89,7 @@ export function makeFull(draw) {
   $("fullnext").onclick = () => show(now + 1);
   $("fullexit").replaceChildren(icon("M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4"));
   $("fullexit").onclick = leave;
-  document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) leave(); else entered = performance.now(); });
+  outer.addEventListener("fullscreenchange", () => { if (!outer.fullscreenElement) leave(); else entered = performance.now(); });
   addEventListener("popstate", () => { leave(); history.scrollRestoration = "auto"; });
   if (history.state?.full) history.replaceState(null, "");      // the page was loaded again
   addEventListener("resize", () => { if (now >= 0) { fit(); requestAnimationFrame(() => { if (now >= 0 && small() && (short() !== lying || performance.now() - entered < 1000)) aim(); lying = short(); }); } });

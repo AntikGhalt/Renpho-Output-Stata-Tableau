@@ -306,7 +306,8 @@ function drawPeriod() {
 
 function drawAll() { slider.draw(); drawPeriod(); tapeDraw(); compare.draw(); }
 
-fetch("data.json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => {
+// Around the framed phone view (view.js) this page only holds the frame.
+(document.documentElement.classList.contains("shell") ? new Promise(() => {}) : fetch("data.json")).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(json => {
   data = json;
   $("updated").textContent = `Last weigh-in ${day(ms(data.last.date))} at ${data.last.date.slice(11)} · ${data.weighins.toLocaleString("en-GB")} weigh-ins since 2014`;
   $("help").replaceChildren(...[...MEASURES.map(m => [m[0], m[1], m[3]]), ...FITS.map(f => [f[0], f[1], f[4]]), ...TERMS]
