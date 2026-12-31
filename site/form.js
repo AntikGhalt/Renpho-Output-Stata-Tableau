@@ -37,13 +37,17 @@ export function bodyForm(size, second = false, sex = "male") {
   const wide = Math.max(0, Math.log((size("abdomen") + size("high_hip") + size("hips")) / usual.trunk)), top = (size("shoulders") / usual.shoulders + size("chest") / usual.chest) / 2 - 1;
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
-  const roll = amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
-  if (woman) { amounts.roll *= 1.0; amounts.flank *= 1.9; amounts.muscle_arm *= .6; amounts.breast *= .6; }
+  amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
+  const hung = woman ? clamp((wide - .08) / .2, 0, 1) * clamp(2 * soft.belly - .6, 0, 1) : 0;       // a large belly of a woman is round more than folded: see drape
+  if (woman) { amounts.roll *= 1 - .65 * hung; amounts.flank *= 1.9 - .8 * hung; amounts.muscle_arm *= .6; amounts.breast *= .6; }
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1) * (woman ? 1.4 : 1); amounts.thin_face = .8 * amounts.thin_belly;
   const loose = clamp(.3 + .7 * soft.belly + 4 * wide, 0, 1);
   const chest = clamp(.8 * soft.belly, 0, 1), firm = part => (1 - clamp(soft[part], 0, 1)) * clamp(.35 + .6 * strong[part], 0, 1);
   mix.chest = { fat: chest, muscle: (1 - chest) * clamp(.4 + .6 * strong.belly, 0, 1) };
+  const plump = clamp(((soft.belly + soft.arm) / 2 - .45) / .5, 0, 1);        // thick folds: a longer neck tape is fat under the chin, not muscle behind
+  mix.neck = { fat: plump * plump * (3 - 2 * plump) };
+  amounts.chin = mix.neck.fat * clamp(.5 + 2 * wide, .5, 1.3);
   mix.shoulders = { muscle: firm("arm") };
   for (const s of ["left", "right"]) { mix["arm_" + s] = { muscle: firm("arm") }; mix["thigh_" + s] = { muscle: .5 * firm("thigh") }; mix["calf_" + s] = { muscle: firm("thigh") }; }
   if (woman) for (const n of ["arm_left", "arm_right", "shoulders", "chest", "calf_left", "calf_right"]) mix[n].muscle *= .5;
@@ -56,5 +60,5 @@ export function bodyForm(size, second = false, sex = "male") {
   const stance = second ? { ...large, grown: woman ? 0 : wide, belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
   if (second) relief.push(1);                       // shade that shows the two halves of the seat
   const brawn = clamp((strong.arm - .76) / .34, 0, 1);               // a very muscular arm: see makeLimbs
-  return { brawn: brawn * brawn * (3 - 2 * brawn), amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
+  return { hung, brawn: brawn * brawn * (3 - 2 * brawn), amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
 }
