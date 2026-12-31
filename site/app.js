@@ -1,4 +1,4 @@
-import { $, el, s, ms, kg, signed, day, month, hideTip, monthIndex, monthStart, lineChart, spanAxis, siteName, toggle } from "./lib.js";
+import { $, el, s, ms, kg, kg1, signed, day, month, hideTip, monthIndex, monthStart, lineChart, spanAxis, siteName, toggle } from "./lib.js";
 import { makeSlider } from "./slider.js";
 import { drawPeriods } from "./periods.js";
 import { makeCompare } from "./compare.js";
@@ -282,7 +282,7 @@ function drawPeriod() {
     { height: room($("weight"), 340), until: open && months ? edge : 0, hold, main: true,
       mark: later && dated ? { at: began, now: origin ?? past.length, most: past.length, text: origin != null ? `Forecast from ${month(ms(said.date))}` : "Drag to an earlier date",
         step: by => { stepOrigin(by); $("weight").querySelector(".handle")?.focus({ preventScroll: true }); },
-        move: slide, drop: settle } : null, value: kg, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
+        move: slide, drop: settle } : null, value: kg1, when: picked.some(m => ["week_min", "day_min", "eight_weeks"].includes(m[0])) || shown.has("smooth") || shown.has("adaptive") ? day : month, label: "Weight over time in kg",
       blank: { lo: some.length ? Math.min(...some) - .3 : 60, hi: some.length ? Math.max(...some) + .3 : 90, from: start, to: stop },
       empty: picked.length + fits.length ? "No values in this period" : "No measure selected" });
   if (glide != null) return;                        // nothing else depends on the date being dragged
