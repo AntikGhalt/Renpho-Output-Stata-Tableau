@@ -49,7 +49,7 @@ assert body[-1]==13379
 # Eyes are separate parts: keep them, blank as on a statue.
 eyes=sorted({i for g in ('helper-l-eye','helper-r-eye') for f in G[g] for i in f}); N0=13380
 order=list(range(N0))+eyes
-held=.8*target('breast/female-young-averagemuscle-averageweight-averagecup-maxfirmness')+.4*target('breast/female-young-averagemuscle-averageweight-maxcup-maxfirmness')   # as in a sports top
+held=.8*target('breast/female-young-averagemuscle-averageweight-averagecup-maxfirmness')+.4*target('breast/female-young-averagemuscle-averageweight-maxcup-maxfirmness')+.5*target('measure/measure-shoulder-dist-decr')   # as in a sports top; narrower shoulders
 base=macro(0,0,.3)+held if FEMALE else macro(1,.5,.5)
 sk=json.load(open(R+'rigs/default.mhskel')); W=json.load(open(R+'rigs/default_weights.mhw'))['weights']
 bones=sk['bones']
@@ -87,6 +87,8 @@ def smooth(v,w,n):
     for _ in range(n):
         m=np.array([v[list(nb[i])].mean(0) for i in ids]); v[ids]+=(m-v[ids])*w[ids,None]*.6
     return v
+if FEMALE:                                           # a narrower jaw
+    jaw_=guide[:,1]; v=v.copy(); v[:,0]*=1-.07*np.exp(-((jaw_-guide[body][:,1].min()-(guide[body][:,1].max()-guide[body][:,1].min())*.878)/.42)**2)
 X,Y,Z=guide.T; GK_,gf_=178/np.ptp(guide[body][:,1]),guide[body][:,1].min()
 def ramp(a,lo,hi): return np.clip((a-lo)/(hi-lo),0,1)
 # A mannequin's face: features smoothed away, head kept.
@@ -106,9 +108,10 @@ if FEMALE:                                           # she wears a top: nothing 
         for f in G['body']: share_[f]+=np.linalg.norm(np.cross(v[f[2]]-v[f[0]],v[f[-1]]-v[f[1]]))
         z_=v[:,2].copy()
         for i_ in np.flatnonzero(d_<12):
-            u=(v[near_,:2]-v[i_,:2])*GK_; g_=np.sqrt(share_[near_]*np.exp(-(u**2).sum(1)/2/2.4**2))[:,None]
+            u=(v[near_,:2]-v[i_,:2])*GK_; g_=np.sqrt(share_[near_]*np.exp(-(u**2).sum(1)/2/2.6**2))[:,None]
             z_[i_]=np.linalg.lstsq(g_*np.stack([np.ones(len(u)),*u.T,*(u**2).T,u[:,0]*u[:,1]],1),g_[:,0]*v[near_,2],rcond=None)[0][0]
         v[:,2]+=(z_-v[:,2])*smooth_step(ramp(-d_,-11,-7))
+if FEMALE: v=smooth(v,ramp(Y,.9,1.4)*ramp(-Y,-5.6,-4.9)*ramp(-np.abs(X),-.7,-.15)*ramp(-Z,.2,.6)*torso,10)   # a soft line of the spine
 crotch=ramp(Y,-1.2,-.7)*ramp(-Y,-.9,-.4)*ramp(-np.abs(X),-.6,-.35)*ramp(Z,-.35,.1)   # the front only: behind, the two sides of the seat must keep their form
 v=smooth(v,crotch,12)
 K=178/np.ptp(v[body][:,1])/10*10          # to cm: dm*10*k
@@ -137,7 +140,8 @@ if FEMALE:                                           # her arm is soft: it grows
     for s_,k,arm_ in (('left','L',armL),('right','R',armR)):
         a,b,c=(joint(v,n) for n in (f'upperarm01.{k}____head',f'lowerarm01.{k}____head',f'wrist.{k}____head')); t1=((v-a)@(b-a))/((b-a)@(b-a)); t2=((v-b)@(c-b))/((c-b)@(c-b))
         d=np.where((t1<1)[:,None],v-(a+t1[:,None]*(b-a)),v-(b+t2[:,None]*(c-b))); t=np.where(t1<1,t1,1+t2)
-        fade=ramp(t,-.15,.45)*(1-.5*ramp(t,.75,1.3))*(1-ramp(t,1.35,1.95))*np.clip(arm_*1.6-.3,0,1)
+        d[:,2]*=np.where(d[:,2]<0,1.35,1)            # fat hangs at the back of the arm
+        fade=ramp(t,0,.5)*(1-.8*ramp(t,.7,1.25))*(1-ramp(t,1.35,1.95))*np.clip(arm_*1.6-.3,0,1)
         for q,z in (('+',1),('-',-1)): put(f'arm_{s_}{q}',smooth(d*(fade*z*.12)[:,None],(fade>0)*1.,4))
 put('abdomen+',dab); put('abdomen-',-dab)
 hh_y=1.12                                            # high hip: under the abdomen, over the buttocks
@@ -294,6 +298,9 @@ def layer(t,n=5): return even(skin_*(t*inner)[:,None]*trunkarm,n)
 paunch=cm(posed(target('stomach/stomach-pregnant-incr')))
 belly_=.105*even(paunch,6)*trunkarm+layer(1.5*zone(107,17,15,0,62)+.55*zone(115,6.5,9,0,48)+2.0*zone(104.5,14,9,106,46)+.55*zone(118,8,7,98,46)+.75*zone(107,18,9,180,42),5)
 belly_[:,1]-=.12*zone(103,9,8,0,60)*trunkarm[:,0]
+if FEMALE:                                           # lower on the belly, under the navel, and less under the ribs
+    belly_=.05*even(paunch,8)*trunkarm+layer(2.3*zone(99.5,14,13,0,64)+.3*zone(114,7,9,0,48)+1.9*zone(101.5,14,11,106,48)+.45*zone(117,8,7,98,46)+.7*zone(106,18,9,180,42),6); belly_=even(belly_,10)
+    belly_[:,1]-=.12*zone(98,9,8,0,60)*trunkarm[:,0]
 store('gain_belly',belly_)
 cleft=1-.8*np.exp(-(ax/2.4)**2)*(az<0)
 # The seat: on each side a dome with a clear lower edge (the fold over the thigh), widest at the level of the hip tape.
@@ -302,6 +309,8 @@ seat_=np.zeros_like(here); cheek=dome(6.4,90.3,6.4,10.6,13,8.2,.65)
 seat_[:,2]=-2.15*cheek; seat_[:,0]=np.sign(here[:,0])*.35*cheek*(ax-6)/4
 close_=np.zeros_like(here); close_[:N0,0]=(-here[:,0]*.16*np.exp(-(ax/7)**2-((h-82)/np.where(h>82,3,5))**2)*trunkarm[:,0])[:N0]
 seat_=even(seat_*trunkarm,2)+even(skin_*(.8*spot_(7.5,80,-8,6,4,6,8)*trunkarm[:,0])[:,None],3)+.3*even(cm(posed(target('buttocks/buttocks-volume-incr'))),1)*trunkarm*(az<0)[:,None]+even(close_,2)+layer(2.3*zone(90,13,15,95,48)+.5*zone(95,6,7,0,55)+.7*zone(97,10,9,135,45)*cleft,4)
+if FEMALE:                                           # more beside, on the hips and the top of the thighs, less behind
+    seat_=.7*seat_+layer(1.5*zone(83,13,13,95,50)*(az>-9),6); seat_=even(seat_,8)*1.1
 store('gain_seat',seat_,-even(seat_,14))     # less of it leaves no step on the thigh
 # Fat also fills the grooves of a lean body: the middle line under the navel, the small of the back, the top of the cleft.
 flat=np.concatenate([here[:N0],here[N0:]]); flat=even(flat,40)-here
@@ -327,6 +336,10 @@ for n,w_ in (('arm',arms*hands),('thigh',legs*ramp(h,knee-14,knee+4)),('calf',le
 for q in '+-':
     full=np.zeros_like(here); full[order]=morph['shoulders'+q]; morph['shoulders'+q]=even(full,30)[order]
     full=np.zeros_like(here); full[order]=morph['chest'+q]; morph['chest'+q]=even(full,15)[order]
+    if FEMALE:                                       # part of a longer shoulder tape is depth of the upper back and chest; calves grow softly
+        full=np.zeros_like(here); full[order]=morph['shoulders'+q]; full[:,0]*=.55
+        full[:,2]+=(1 if q=='+' else -1)*.09*(here[:,2]-middle(here,rings['shoulders'])[2])*np.exp(-((h-138)/12)**2)*(1-ramp(ax,20,30)); morph['shoulders'+q]=even(full,8)[order]
+        for s_ in ('left','right'): full=np.zeros_like(here); full[order]=morph[f'calf_{s_}{q}']; morph[f'calf_{s_}{q}']=even(full,14)[order]
 for q,d in (('fat',round_),('thin',gaunt)): morph[q+'_face+']=(even(d,2)*(ramp(h,150,157)*(1-ramp(h,170,176)))[:,None])[order]
 if FEMALE:                                           # hair is drawn back: a little higher than the skin, with a knot behind
     e_=GUIDE[eyes][GUIDE[eyes][:,0]>0]; ey,ez=e_[:,1].mean(),e_[:,2].max(); gx=np.abs(GUIDE[:,0]); bk=ez-GUIDE[:,2]
