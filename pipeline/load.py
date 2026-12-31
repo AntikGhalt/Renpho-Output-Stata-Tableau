@@ -2,6 +2,7 @@
 
 data/renpho.csv      one row per weigh-in on the Renpho scale
 data/girths.csv     one row per tape session, in cm (optional)
+data/girth_corrections.csv  values that were typed wrongly in the app, with the right one
 data/thickness.csv  skinfolds in cm, typed in by hand; source is measured or imputed
 data/google_fit.csv  lowest weight per day before the Renpho scale (2014-2021)
 data/profile.json    sex and height of the owner, for the 3D body
@@ -15,6 +16,7 @@ import pandas as pd
 DATA = Path(__file__).resolve().parent.parent / "data"
 RENPHO_CSV = DATA / "renpho.csv"
 GIRTHS_CSV = DATA / "girths.csv"
+CORRECTIONS_CSV = DATA / "girth_corrections.csv"
 THICKNESS_CSV = DATA / "thickness.csv"
 FIT_CSV = DATA / "google_fit.csv"
 READING_JSON = DATA / "reading.json"
@@ -94,7 +96,22 @@ def read_fit():
 def read_girths():
     if not GIRTHS_CSV.exists():
         return pd.DataFrame({"datetime": pd.to_datetime([])})
-    return pd.read_csv(GIRTHS_CSV, parse_dates=["datetime"])
+    return correct(pd.read_csv(GIRTHS_CSV, parse_dates=["datetime"]), pd.read_csv(CORRECTIONS_CSV, parse_dates=["datetime"]))
+
+
+def correct(girths, corrections):
+    """Put the right value where the wrong one still is.
+
+    The download replaces data/girths.csv every week, so a correction is kept
+    in its own file. It stops working by itself once the app is corrected.
+    """
+    girths = girths.copy()
+    for c in corrections.itertuples():
+        # The server may move a session by whole hours (time zone); its minutes and seconds stay.
+        gap = (girths["datetime"] - c.datetime).dt.total_seconds().abs()
+        if c.column in girths:
+            girths.loc[(gap <= 14 * 3600) & (gap % 3600 == 0) & (girths[c.column] == c.wrong), c.column] = c.right
+    return girths
 
 
 def read_thickness():

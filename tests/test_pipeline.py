@@ -191,6 +191,14 @@ def test_adaptive_model_follows_a_turn_and_widens_over_gaps():
     assert wide[-1] > wide[6] > wide[0] and len(wide) == 49
 
 
+def test_a_wrong_tape_value_is_corrected_until_the_app_is():
+    fix = pd.DataFrame({"datetime": pd.to_datetime(["2021-03-18 14:25:09"]), "column": ["custom"], "wrong": [95.0], "right": [91.4]})
+    days = pd.to_datetime(["2021-03-18 14:23:04", "2021-03-18 15:25:09", "2022-03-18 14:25:09"])
+    assert list(load.correct(pd.DataFrame({"datetime": days, "custom": [95.0] * 3}), fix)["custom"]) == [95.0, 91.4, 95.0]
+    assert list(load.correct(pd.DataFrame({"datetime": days, "custom": [90.0] * 3}), fix)["custom"]) == [90.0] * 3
+    assert dict(build.tape(load.read_girths())["high_hip"])["2021-03-18"] == 91.4
+
+
 def test_later_session_on_the_same_day_corrects_the_earlier_one():
     frame = pd.DataFrame({"datetime": pd.to_datetime(["2026-12-28 00:19", "2026-12-28 00:35"]),
                           "hips": [95.9, 99.5], "waist": [95.5, np.nan], "shoulders": [47.0, 127.3]})
