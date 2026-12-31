@@ -162,7 +162,8 @@ export async function loadBody() {
       for (let round = 0; ; round++) {
         p.set(open);
         if (belt && round) { for (let i = 0; i < 3; i++) level(); open.set(p); }      // the hips follow the limbs
-        closeLegs(p, arm);
+        closeLegs(p, arm, rest);
+        if (belt) for (let i = 0; i < 3; i++) level();            // smoothing the front of the shorts changes these tapes a little
         const off = limbs.map(n => [n, goal[n] - around(p, n)]);
         if (round === 5 || off.every(([, d]) => Math.abs(d) < .05)) break;
         for (const [n, d] of off) {
