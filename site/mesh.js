@@ -268,6 +268,11 @@ void main() {
     shorts = max(shorts, smoothstep(-.15, .15, hemTop) * step(K.x, .5));
   }
   vec3 c = mix(skin, cloth, shorts);
+  if (woman > 0. && look != 1.) {                 // hair as a darker cap and knot, without skin or strands
+    float back = eye.z - R.z, line_ = eye.y + 6.4 - .05 * R.x * R.x * smoothstep(9., 3., back) - 2.3 * smoothstep(1.5, 7.5, back) - 2.3 * smoothstep(4.5, 7.5, back) - 5. * smoothstep(10.5, 15., back);
+    float ear = smoothstep(7.5, 8., abs(R.x)) * smoothstep(eye.y + 3., eye.y + 1.8, R.y) * smoothstep(5.2, 6.2, back) * smoothstep(13.6, 12.6, back);
+    c *= 1. - .38 * (knot ? 1. : smoothstep(-.3, .3, R.y - line_) * (1. - ear) * step(eye.y - 6., R.y));
+  }
   if (look > 1.5) {                               // flat drawing with one shadow tone
     gl_FragColor = vec4(c * (dot(n, normalize(vec3(-.5, .35, .8))) > .3 ? 1. : .86), 1.); return;
   }
@@ -311,7 +316,7 @@ void main() {
   float ear = smoothstep(7.5, 8., x) * smoothstep(eye.y + 3., eye.y + 1.8, R.y) * smoothstep(eye.y - 7.5, eye.y - 6., R.y) * smoothstep(5.2, 6.2, back) * smoothstep(13.6, 12.6, back);
   float hair = knot ? 1. : smoothstep(-.8, .8, R.y - hairline) * (1. - ear) * step(eye.y - 6., R.y);
   // A woman's hair is combed back to the knot: strands run from the forehead around it.
-  vec3 to = O - vec3(0., 169.5, eye.z - 20.); float strand = atan(to.x, to.y + .01) * 34., combed = knot ? grain(vec3(O.x * 1.2, length(to.xy) * 3.5, 0.)) : .6 * grain(vec3(strand, to.z * .12, 2.)) + .4 * grain(vec3(strand * 2.6, to.z * .2, 5.));
+  vec3 to = O - vec3(0., 169.5, eye.z - 20.); float strand = atan(to.x, to.y + .01) * 34., combed = knot ? grain(vec3(atan(to.x, to.y + .01) * 3. + length(to.xy) * 2.6, length(to.xy) * .8, 0.)) : .6 * grain(vec3(strand, to.z * .12, 2.)) + .4 * grain(vec3(strand * 2.6, to.z * .2, 5.));
   float brow = front * smoothstep(.42 - .12 * woman, .2 - .08 * woman, abs(e.y - 1.5 - .15 * woman - .1 * e.x + .05 * e.x * e.x)) * smoothstep(2.3, 1.7, abs(e.x - .1));
   float lips = front * smoothstep(.75, .45, abs(R.y - eye.y + 7.05)) * smoothstep(2.5, 1.9, x);
   c = mix(c, c * mix(vec3(.90, .62, .60), vec3(.92, .52, .54), woman), lips * .7);
@@ -336,7 +341,7 @@ void main() {
     c *= 1. + .05 * (grain(R * vec3(3., 9., 3.)) - .5) + .10 * band - .10 * smoothstep(.25, .0, min(abs(O.y - belt), woman > 0. ? abs(O.y - 121.5) : 9.)) - .12 * smoothstep(.22, .0, abs(O.y - legs - seam)) + .03 * hem;
   }
   c = mix(c, vec3(.16, .12, .10) * mix(.85 + .4 * noise(R * vec3(9., 2.5, 9.)), .7 + 1.1 * combed, woman), max(hair * .88, brow * .75));
-  if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
+  if (isEye) { float r = length(e); c = r < .28 ? vec3(.03) : r < .62 + .1 * woman ? vec3(.30, .22, .15) : vec3(.86, .84, .82); }
   // Light goes a little way into skin: red reaches furthest round the edge of the shadow.
   vec3 wrap = bare * vec3(.42, .25, .20), lit = clamp((vec3(key) + wrap) / (1. + wrap), 0., 1.); lit = lit * lit * (1.4 - .4 * lit);
   vec3 light = vec3(.38, .36, .37) * mix(.34, 1.1, open) + vec3(.86, .83, .79) * lit * mix(.5, 1., open) + vec3(.15, .17, .21) * fill * open + vec3(.09, .10, .12) * sky * open;

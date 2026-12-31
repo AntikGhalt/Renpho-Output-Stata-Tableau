@@ -38,15 +38,15 @@ export function bodyForm(size, second = false, sex = "male") {
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
   const roll = amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
-  if (woman) { amounts.roll *= .6; amounts.muscle_arm *= .6; amounts.breast *= .6; }
+  if (woman) { amounts.roll *= .3; amounts.muscle_arm *= .6; amounts.breast *= .6; }
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
-  amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1); amounts.thin_face = .8 * amounts.thin_belly;
+  amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1) * (woman ? 1.4 : 1); amounts.thin_face = .8 * amounts.thin_belly;
   const loose = clamp(.3 + .7 * soft.belly + 4 * wide, 0, 1);
   const chest = clamp(.8 * soft.belly, 0, 1), firm = part => (1 - clamp(soft[part], 0, 1)) * clamp(.35 + .6 * strong[part], 0, 1);
   mix.chest = { fat: chest, muscle: (1 - chest) * clamp(.4 + .6 * strong.belly, 0, 1) };
   mix.shoulders = { muscle: firm("arm") };
   for (const s of ["left", "right"]) { mix["arm_" + s] = { muscle: firm("arm") }; mix["thigh_" + s] = { muscle: .5 * firm("thigh") }; mix["calf_" + s] = { muscle: firm("thigh") }; }
-  if (woman) for (const n of ["arm_left", "arm_right", "shoulders", "chest"]) mix[n].muscle *= .5;
+  if (woman) for (const n of ["arm_left", "arm_right", "shoulders", "chest", "calf_left", "calf_right"]) mix[n].muscle *= .5;
   // Lines of the muscles and the bones under thin skin, drawn with light only.
   const show = (part, k) => clamp(k * amounts[(part[0] === "b" ? "thin_" : "muscle_") + part.slice(1)] * Math.exp(-2 * soft[part.slice(1)]), 0, 1);
   const relief = [show("mbelly", 1), show("bbelly", 1), show("marm", 1), show("mthigh", 1), amounts.roll];
