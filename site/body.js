@@ -26,11 +26,12 @@ const MUSCLE = { neck: .3, shoulders: .38, chest: .33, arm: .6, thigh: .42, calf
 const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .42, thigh: .42, calf: .2, hips: .6, waist: .75, abdomen: .76, high: .71 };
 const FATFOLD = 1.5;
 const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
-/* Classical proportions as a share of the chest: McCallum (1965), and shoulders 1.618 times the waist.
-   Waist and hips are wider than his .70 and .85, by choice. Abdomen and high hip are between waist and hips. */
-const CLASSIC = { neck: .37, shoulders: 1.618 * .75, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .34 };
-/* The classical rules have no skinfolds. These are the means, in cm, of professional soccer players (Petri 2024, PMC10975034). */
-const LEAN = { male: { arm_fold: .65, abdomen_fold: .87, thigh_fold: .86 }, female: { arm_fold: 1.26, abdomen_fold: 1.36, thigh_fold: 1.94 } };
+/* Classical proportions as a share of the chest, from McCallum (1965). By choice waist, hips and calves are wider than his
+   .70, .85 and .34, and shoulders are 1.56 times the waist, not the golden 1.618. Abdomen and high hip are between waist and hips. */
+const CLASSIC = { neck: .37, shoulders: 1.17, waist: .75, abdomen: .79, high_hip: .83, hips: .88, arm: .36, thigh: .53, calf: .37 };
+/* The classical rules have no skinfolds. Men: the means, in cm, of professional soccer players (Petri 2024, PMC10975034).
+   Women: halfway between the players and the general population of that study, because the players' folds drew too much muscle. */
+const LEAN = { male: { arm_fold: .65, abdomen_fold: .87, thigh_fold: .86 }, female: { arm_fold: 1.6, abdomen_fold: 1.7, thigh_fold: 2.3 } };
 const MODELS = [["Stylized", 2], ["Mannequin", 1], ["Realistic", 3]];   // 0 is an older mannequin without folds, not shown
 const real = id => id === 1 || id === 3;             // shaped by tape and folds; Realistic also has skin and stands naturally
 const POSE = [, "apart", , "upright"];               // how it stands, which sets where the thigh is measured
@@ -41,8 +42,8 @@ const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 const WOMAN = {
   MUSCLE: { ...MUSCLE, shoulders: .28, chest: .2, arm: .5, hips: .24 },
   FAT: { ...FAT, chest: .42, arm: .5, thigh: .52, hips: .64, waist: .68, abdomen: .72 },
-  // Waist .72 of hips (about .70 is the ratio most studied, Singh 1993), hips as wide as the chest, shoulders 1.618 times the waist.
-  CLASSIC: { neck: .345, shoulders: 1.618 * .72, waist: .72, abdomen: .83, high_hip: .92, hips: 1, arm: .3, thigh: .59, calf: .38 },
+  // Waist .72 of hips (about .70 is the ratio most studied, Singh 1993), hips as wide as the chest, shoulders of the typical woman (TYPICAL in form.js).
+  CLASSIC: { neck: .345, shoulders: 1.11, waist: .72, abdomen: .83, high_hip: .92, hips: 1, arm: .3, thigh: .59, calf: .38 },
 };
 
 export function makeBody(data, weightNear) {
