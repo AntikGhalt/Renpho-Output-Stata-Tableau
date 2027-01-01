@@ -409,8 +409,22 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
       if (Math.abs(much) > 1e-4) for (let c = 0; c < 3; c++) p[i * 3 + c] += much * (p[i * 3 + c] - middle[n][c] - (middle[n + 1][c] - middle[n][c]) * (h - n));
     }
   });
+  /* Seen from the side the arm is thicker, and from the front thinner: an oval. The tape is fitted after it, so its length stays.
+     by: share of the depth, fading at the shoulder and at the wrist. */
+  const oval = (p, by) => own.forEach(list => {
+    const ys = list.map(([i]) => p[i * 3 + 1]), low = Math.min(...ys), rows = Math.ceil(Math.max(...ys) - low) + 1;
+    const mid = [0, 2].map(c => {                   // the middle of the arm at each height, halfway between its two edges
+      const a = new Float32Array(rows).fill(99), b = new Float32Array(rows).fill(-99);
+      for (const [i] of list) { const v = p[i * 3 + c], y = Math.round(p[i * 3 + 1] - low); for (let k = Math.max(0, y - 1); k <= Math.min(rows - 1, y + 1); k++) { a[k] = Math.min(a[k], v); b[k] = Math.max(b[k], v); } }
+      return Array.from(a, (_, k) => { let t = 0, w = 0; for (let d = -5; d <= 5; d++) { const n = k + d; if (n < 0 || n >= rows || a[n] > b[n]) continue; const g = Math.exp(-d * d / 6); t += g * (a[n] + b[n]) / 2; w += g; } return t / (w || 1); });
+    });
+    for (const [i, s] of list) {
+      const much = by * step(s, 2 - long, 12 - long) * step(s, 24, 15), h = Math.min(rows - 1.001, p[i * 3 + 1] - low), n = Math.floor(h);
+      if (much) [0, 2].forEach((c, k) => { p[i * 3 + c] += (k ? 1 : -1) * much * (p[i * 3 + c] - mid[k][n] - (mid[k][n + 1] - mid[k][n]) * (h - n)); });
+    }
+  });
   const girth = p => own.map(list => { const q = list.filter(([, s]) => Math.abs(s - 7) < 2), m = line(p, list, 7); return 2 * Math.PI * q.reduce((t, [i]) => t + Math.hypot(p[i * 3] - m[0], (p[i * 3 + 1] - m[1]) * .35, p[i * 3 + 2] - m[2]), 0) / q.length; });      // about, to compare bodies
-  return { shape, follow, hang, forearm, girth };
+  return { shape, follow, hang, forearm, oval, girth };
 }
 
 /* The side of a muscular chest runs down in one line from the armpit to the waist: no point sticks out beside the elbow. */
