@@ -187,7 +187,7 @@ export async function loadBody(sex = "male") {
   function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0, hung = 0, mend = 0, fore = [0, 0] } = {}) {
     const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
-    if (how) stance(p, how); else if (large) taperLegs(p, rest, arm, large);
+    if (how) { stance(p, how); if (!woman) bend().oval(p, .1); } else if (large) taperLegs(p, rest, arm, large);
     const put = (n, k, sign) => {                     // part of a longer tape can go where fat goes, or muscle
       const { fat = 0, muscle = 0 } = mix[n] || {};
       add(p, n, k * (1 - fat - muscle), sign); add(p, n + "_fat", k * fat, sign); add(p, n + "_muscle", k * muscle, sign);

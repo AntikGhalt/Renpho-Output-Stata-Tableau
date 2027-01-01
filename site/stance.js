@@ -23,11 +23,11 @@ function curve(points) {
 const SPINE = curve([[60, 0], [86, .3], [106, -.6], [126, -.2], [146, -.2], [156, 0]]);       // forward, cm: hollow of the back, round of the shoulders
 const SHORT = .06, CLOSE = 1.5, BEND = .36, THUMB = .38;   // fingers: share of the spread taken away, bend, and turn of the thumb, in radians
 /* WIDTH: share of the width that stays. The others in cm. LOW: how much the fork goes down. SEAT and OUT: how much the seat gains
-   behind and beside. ABOVE: how much flatter it is over the seat. FRONT: how much fuller low on the belly.
+   behind and beside. ABOVE: how much flatter it is over the seat. FRONT: how much fuller low on the belly. LONG: one long curve from under the chest, while the back stays.
    SLOPE: how much the shoulders drop.
    The woman's body has rounder hips and a lower fork from the start. */
-const MAN = { LOW: 4.8, SEAT: 3.5, OUT: .8, ABOVE: 1.2, FRONT: 2.5, SLOPE: .3, WIDTH: curve([[74, .98], [86, .97], [95, 1], [102, .935], [107, .955], [113, .985], [122, 1]]) };
-const WOMAN = { LOW: .8, SEAT: 1.3, OUT: .3, ABOVE: .2, FRONT: .8, SLOPE: 1.5, WIDTH: curve([[88, 1], [100, .97], [114, .93], [124, .975], [130, 1]]) };
+const MAN = { LOW: 4.8, SEAT: 3.5, OUT: .8, ABOVE: 1.2, FRONT: 2.5, LONG: 2, SLOPE: .3, WIDTH: curve([[74, .98], [86, .97], [95, 1], [102, .935], [107, .955], [113, .985], [122, 1]]) };
+const WOMAN = { LOW: .8, SEAT: 1.3, OUT: .3, ABOVE: .2, FRONT: .8, LONG: 0, SLOPE: 1.5, WIDTH: curve([[88, 1], [100, .97], [114, .93], [124, .975], [130, 1]]) };
 
 /* The model's fingers are stretched and spread. This closes them and bends them a little, as a change of each point. */
 function relaxed(rest, arm, elbow) {
@@ -86,7 +86,7 @@ export function taperLegs(p, rest, arm, { thigh, full }) {
 
 /* arm: 0 to 255, how much each point belongs to an arm. joint and elbow: of the left arm. */
 export function makeStance(rest, arm, joint, elbow, guide = rest, woman = false) {
-  const { WIDTH, LOW, SEAT, OUT, ABOVE, FRONT, SLOPE } = woman ? WOMAN : MAN;
+  const { WIDTH, LOW, SEAT, OUT, ABOVE, FRONT, LONG, SLOPE } = woman ? WOMAN : MAN;
   const count = arm.length;
   const turn = (p, i, by, c, a, b) => {              // around the point c, in the plane of the axes a and b
     const s = Math.sin(by), k = Math.cos(by), u = p[i + a] - c[a], v = p[i + b] - c[b];
@@ -112,7 +112,7 @@ export function makeStance(rest, arm, joint, elbow, guide = rest, woman = false)
       const front = step(z, -1, 7), back = step(z, 1, -6), middle = Math.exp(-((ax / 15) ** 4));
       p[j] *= 1 + (WIDTH(y) - 1) * trunk;
       p[j + 2] += trunk * SPINE(y) + a * SPINE(joint[1]);
-      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * FRONT * Math.min(1, 1.7 * belly - .7) * bell(y, 88, 12, 9);
+      p[j + 2] += trunk * front * middle * belly * 1.1 * bell(y, 103, 8, 13) + trunk * front * middle * FRONT * Math.min(1, 1.7 * belly - .7) * bell(y, 88, 12, 9) + trunk * (front - .2 * back) * middle * LONG * Math.min(1, belly) * bell(y, 110, 11, 12);
       const far = ((ax - 7.2) / (ax < 7.2 ? 15 : 10)) ** 2 + ((y - 88.8) / (y < 88.8 ? 7.3 : 10.5)) ** 2;       // each half of the seat is a ball
       p[j + 2] -= trunk * step(z, 2, -3) * seat * SEAT * Math.max(0, 1 - far) ** 1.4;
       p[j] += side * trunk * seat * OUT * bell(y, 86, 5, 6) * step(ax, 8, 15);        // and the hips curve out beside it
@@ -409,8 +409,22 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
       if (Math.abs(much) > 1e-4) for (let c = 0; c < 3; c++) p[i * 3 + c] += much * (p[i * 3 + c] - middle[n][c] - (middle[n + 1][c] - middle[n][c]) * (h - n));
     }
   });
+  /* Seen from the side the arm is thicker, and from the front thinner: an oval. The tape is fitted after it, so its length stays.
+     by: share of the depth, fading at the shoulder and at the wrist. */
+  const oval = (p, by) => own.forEach(list => {
+    const ys = list.map(([i]) => p[i * 3 + 1]), low = Math.min(...ys), rows = Math.ceil(Math.max(...ys) - low) + 1;
+    const mid = [0, 2].map(c => {                   // the middle of the arm at each height, halfway between its two edges
+      const a = new Float32Array(rows).fill(99), b = new Float32Array(rows).fill(-99);
+      for (const [i] of list) { const v = p[i * 3 + c], y = Math.round(p[i * 3 + 1] - low); for (let k = Math.max(0, y - 1); k <= Math.min(rows - 1, y + 1); k++) { a[k] = Math.min(a[k], v); b[k] = Math.max(b[k], v); } }
+      return Array.from(a, (_, k) => { let t = 0, w = 0; for (let d = -5; d <= 5; d++) { const n = k + d; if (n < 0 || n >= rows || a[n] > b[n]) continue; const g = Math.exp(-d * d / 6); t += g * (a[n] + b[n]) / 2; w += g; } return t / (w || 1); });
+    });
+    for (const [i, s] of list) {
+      const much = by * step(s, 2 - long, 12 - long) * step(s, 24, 15), h = Math.min(rows - 1.001, p[i * 3 + 1] - low), n = Math.floor(h);
+      if (much) [0, 2].forEach((c, k) => { p[i * 3 + c] += (k ? 1 : -1) * much * (p[i * 3 + c] - mid[k][n] - (mid[k][n + 1] - mid[k][n]) * (h - n)); });
+    }
+  });
   const girth = p => own.map(list => { const q = list.filter(([, s]) => Math.abs(s - 7) < 2), m = line(p, list, 7); return 2 * Math.PI * q.reduce((t, [i]) => t + Math.hypot(p[i * 3] - m[0], (p[i * 3 + 1] - m[1]) * .35, p[i * 3 + 2] - m[2]), 0) / q.length; });      // about, to compare bodies
-  return { shape, follow, hang, forearm, girth };
+  return { shape, follow, hang, forearm, oval, girth };
 }
 
 /* The side of a muscular chest runs down in one line from the armpit to the waist: no point sticks out beside the elbow. */
