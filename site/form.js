@@ -49,7 +49,7 @@ export function bodyForm(size, second = false, sex = "male") {
   mix.chest = { fat: chest, muscle: (1 - chest) * clamp(.4 + .6 * strong.belly, 0, 1) };
   const plump = clamp(((soft.belly + soft.arm) / 2 - .45) / .5, 0, 1);        // thick folds: a longer neck tape is fat under the chin, not muscle behind
   const throat = plump * plump * (3 - 2 * plump);
-  mix.neck = { fat: throat * (woman ? 1 : .65), soft: throat };      // a man's neck also gets wider, or it is a column between two shadows
+  mix.neck = { fat: throat * (woman ? .25 : .65), soft: throat };      // the neck also gets wider, or it is a column between two shadows
   amounts.chin = throat * clamp(.5 + 2 * wide, .5, 1.3);
   mix.shoulders = { muscle: firm("arm") };
   for (const s of ["left", "right"]) { mix["arm_" + s] = { muscle: firm("arm") }; mix["thigh_" + s] = { muscle: .5 * firm("thigh") }; mix["calf_" + s] = { muscle: firm("thigh") }; }

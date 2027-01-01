@@ -217,24 +217,25 @@ export function spanMiddle(p, arm, model, much) {
   }
 }
 
-/* Fat fills the hollows beside the throat of a man: at each height the front of the neck goes towards a line pulled around it. */
-export function fillNeck(p, arm, model, much) {
+/* Fat fills the hollows beside the throat: at each height the front of the neck goes towards a line pulled around it. */
+export function fillNeck(p, arm, model, much, WIDE = 15) {
   tighten(p, arm, model, 133, 150, 9, (ax, y, z) => .8 * much * step(ax, 8, 3) * step(y, 135, 139) * step(y, 149, 145) * step(z, 3, 6));      // the dent where the throat meets the chest
-  const LOW = 141, ROWS = 17, STEP = 6, MID = 2.5, WIDE = 15, turn = (x, z) => Math.atan2(Math.abs(x), z - MID) * 180 / Math.PI, own = [];
+  const LOW = 141, ROWS = 17, STEP = 6, MID = 2.5, turn = (x, z) => Math.atan2(Math.abs(x), z - MID) * 180 / Math.PI, own = [];
   for (let i = 0; i < arm.length; i++) { const j = i * 3; if (arm[i] < 40 && p[j + 1] > LOW - 4 && p[j + 1] < LOW + ROWS + 3 && Math.hypot(p[j], p[j + 2] - MID) < WIDE) own.push([j, turn(p[j], p[j + 2]), Math.hypot(p[j], p[j + 2] - MID)]); }
   const N = 21, map = Array.from({ length: ROWS }, (_, row) => {      // how far the skin is, every 6 degrees from the front to 120
-    const sum = new Float64Array(N), all = new Float64Array(N).fill(1e-9);
+    const sum = new Float64Array(N), all = new Float64Array(N);
     for (const [j, a, r] of own) {
       const v = (p[j + 1] - LOW - row) / 1.2;
       if (v > 2.5 || v < -2.5) continue;
       for (let k = Math.max(0, Math.ceil((a - 13) / STEP)); k <= Math.min(N - 1, (a + 13) / STEP); k++) { const u = (a - k * STEP) / 5, g = Math.exp(-u * u - v * v); sum[k] += g * r; all[k] += g; }
     }
-    const far = Array.from(sum, (t, k) => t / all[k]);
+    const far = Array.from(sum, (t, k) => all[k] > 1e-4 ? t / all[k] : 0);      // 0: no skin near this place
     return far.map((r, k) => {                      // the line between two points around this one, if it runs outside
+      if (!r) return 0;
       let best = r;
       for (let a = k - 8; a < k; a++) for (let b = k + 1; b <= Math.min(N - 1, k + 8); b++) {
         const A = far[Math.abs(a)], B = far[b], s = (k - a) * STEP * Math.PI / 180, t = (b - k) * STEP * Math.PI / 180;
-        if (s + t < 3) best = Math.max(best, A * B * Math.sin(s + t) / (A * Math.sin(s) + B * Math.sin(t)));
+        if (A && B && s + t < 3) best = Math.max(best, A * B * Math.sin(s + t) / (A * Math.sin(s) + B * Math.sin(t)));
       }
       return best - r;
     });
@@ -264,6 +265,7 @@ function tighten(p, arm, model, LOW, HIGH, WIDE, part) {
       while (hull.length > 1) { const [a, u] = hull.at(-2), [b, v] = hull.at(-1); if ((v - u) * (k - b) > (z - v) * (b - a)) break; hull.pop(); }
       hull.push([k, z]);
     });
+    if (!hull.length) { map.push(map.at(-1) || line.map(() => NaN)); continue; }      // a narrow body has no skin this far from the middle
     const tight = line.map((_, k) => { let i = 0; while (i < hull.length - 2 && hull[i + 1][0] < k) i++; const [a, u] = hull[i], [b, v] = hull[i + 1] || hull[i]; return b > a ? u + (v - u) * Math.max(0, Math.min(1, (k - a) / (b - a))) : u; });
     map.push(tight.map((_, k) => { let t = 0, w = 0; for (let d = -6; d <= 6; d++) { const g = Math.exp(-d * d / 12); t += g * tight[Math.max(0, Math.min(ROWS - 1, k + d))]; w += g; } return t / w; }));
   }
@@ -272,7 +274,7 @@ function tighten(p, arm, model, LOW, HIGH, WIDE, part) {
     if (!share) continue;
     const a = Math.min(WIDE - .001, ax), b = Math.max(0, Math.min(ROWS - 1.001, y - LOW)), u = Math.floor(a), v = Math.floor(b), s = a - u, t = b - v;
     const to = (map[u][v] * (1 - s) + map[u + 1][v] * s) * (1 - t) + (map[u][v + 1] * (1 - s) + map[u + 1][v + 1] * s) * t;
-    p[j + 2] += share * (to - p[j + 2]);
+    if (to === to) p[j + 2] += share * (to - p[j + 2]);
   }
 }
 

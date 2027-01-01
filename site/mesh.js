@@ -91,7 +91,7 @@ export async function loadBody(sex = "male") {
     const [x, y, z] = guide.subarray(i * 3, i * 3 + 3), ax = Math.abs(x);
     if (arm[i] > 40 || y < 138 || y > 170) continue;
     const far = Math.hypot(x, z - 2.5) || 1, turn = Math.atan2(ax, z - 2.5) * 180 / Math.PI;
-    const out = 1.15 * bell(y, 151, 7, 3.4) * bell(turn, 0, 1, 62) + (woman ? .85 * bell(y, 152.5, 5, 6) * bell(turn, 90, 38, 38) : 1.5 * bell(y, 150.5, 6, 7) * bell(turn, 80, 48, 45)) + .45 * bell(y, 153, 5, 5) * bell(turn, 180, 48, 1);
+    const out = 1.15 * bell(y, 151, 7, 3.4) * bell(turn, 0, 1, 62) + 1.5 * bell(y, 150.5, 6, 7) * bell(turn, 80, 48, 45) + .45 * bell(y, 153, 5, 5) * bell(turn, 180, 48, 1);
     const near = 1 - Math.max(0, Math.min(1, (far - 8.5) / 3.5)), push = (m, ...by) => { m.at.push(i); m.by.push(...by.map(v => v / head.unit)); };
     if (out * near > .01) push(softNeck, x / far * out * near, 0, (z - 2.5) / far * out * near);
     const sag = bell(y, 154.2, 3.2, 2) * bell(z, 9.5, 4, 3.2) * bell(ax, 0, 1, 6), cheek = bell(y, 157.5, 3.5, 4) * bell(turn, 52, 18, 26);   // the soft part between chin and throat, and the lower cheeks
@@ -257,7 +257,7 @@ export async function loadBody(sex = "male") {
     if (mend && belt) for (let i = 0; i < 3; i++) { if (i < 2) spanMiddle(p, arm, guide, mend); level(); }
     if (mix.neck?.fat && goal.neck) {
       fillThroat(p, arm, guide, mix.neck.soft);
-      if (!woman) fillNeck(p, arm, guide, mix.neck.soft);
+      for (let i = 0; i < (woman ? 3 : 1); i++) fillNeck(p, arm, guide, mix.neck.soft, woman ? 11.5 : 15);
       const now = around(p, "neck"), side = goal.neck < now ? -1 : 1;
       put("neck", side); const gain = Math.abs(around(p, "neck") - now); put("neck", side, -1);
       if (gain) put("neck", side * Math.min(4, Math.abs(goal.neck - now) / gain));
