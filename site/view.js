@@ -4,7 +4,7 @@
    in a frame of the right width, drawn as large as the screen. A frame is needed for the computer view, and for the phone
    view when Chrome's setting "Desktop site" is on, because Chrome then makes every page about 980 pixels wide. */
 (() => {
-  const root = document.documentElement, framed = top !== self && new URLSearchParams(location.search).get("view");
+  const root = document.documentElement, framed = frameElement?.dataset.view;      // told by the page around it, not by the address: the browser may bring back an old address
   const short = Math.min(screen.width, screen.height), touch = navigator.maxTouchPoints > 0 && matchMedia("(any-pointer: coarse)").matches;
   let chosen = null;
   try { chosen = localStorage.getItem("screenview"); } catch { /* storage is off: the phone view */ }
@@ -27,11 +27,11 @@
 
   const lying = () => matchMedia("(orientation: landscape)").matches;
   const phone = () => { const [a, b] = short < 600 ? [short, Math.max(screen.width, screen.height)] : [412, 892]; return lying() ? b : a; };
-  let frame = null, widest = 0, side = null;
+  let frame = null, widest = 0, layout = 0, side = null;
   // The frame is as wide as what is seen on the screen, whatever the zoom. Zooming in afterwards does not change it; zooming further out does.
   const fit = () => {
-    const seen = visualViewport, now = lying();
-    if (now !== side) { side = now; widest = 0; }
+    const seen = visualViewport, now = lying(), all = root.clientWidth;
+    if (now !== side || all !== layout) { side = now; layout = all; widest = 0; }
     widest = Math.max(widest, seen.width);
     const w = computer ? (now ? 1280 : 980) : phone();
     frame.style.cssText = `width:${w}px;height:${w * seen.height / seen.width}px;transform:scale(${widest / w})`;
@@ -40,9 +40,11 @@
     if (frame || !(computer || root.clientWidth > phone() * 1.1)) return;      // the usual case: the page is as wide as the phone
     root.classList.add("shell");
     frame = document.createElement("iframe");
-    frame.title = document.title; frame.allow = "fullscreen"; frame.src = `./?view=${computer ? "computer" : "phone"}`;
+    frame.title = document.title; frame.allow = "fullscreen"; frame.dataset.view = computer ? "computer" : "phone"; frame.src = "./?view=frame";
     fit();
-    addEventListener("resize", () => { widest = 0; fit(); }); visualViewport.addEventListener("resize", () => { if (visualViewport.width > widest + 1) fit(); });
+    addEventListener("resize", () => { widest = 0; fit(); }); 
+    const check = () => { if (visualViewport.width > widest + 1 || root.clientWidth !== layout || lying() !== side) fit(); };
+    visualViewport.addEventListener("resize", check); setInterval(check, 400);      // the timer: a real phone may change the zoom without telling
     const put = () => document.body.replaceChildren(frame);
     if (document.readyState === "loading") addEventListener("DOMContentLoaded", put); else put();
   };
