@@ -213,5 +213,4 @@ header:has(#viewswitch) { display:flow-root; }
 .computer #viewswitch { min-height:92px; padding:12px 26px; font-size:1.9rem; gap:12px; } .computer #viewswitch svg { width:30px; height:30px; }
 .shell, .shell body { margin:0; padding:0; height:100%; overflow:hidden; } .shell main, .shell body > :not(iframe) { display:none; }
 .shell iframe { position:fixed; top:0; left:0; border:0; transform-origin:0 0; }
-.near #viewswitch { float:none; margin:0 0 12px; } #viewcheck { clear:both; margin:10px 0 0; font-size:1.25rem; color:var(--ink2); }
-.near #viewcheck { max-width:320px; }
+.near #viewswitch { float:none; margin:0 0 12px; }

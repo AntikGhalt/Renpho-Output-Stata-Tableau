@@ -5,7 +5,6 @@
    When Chrome's setting "Desktop site" is on, Chrome makes every page about 980 pixels wide. Only then the phone view is this same
    page in a frame as wide as the phone, drawn as large as the screen. */
 (() => {
-  const VERSION = 5;
   const root = document.documentElement, framed = top !== self && !!frameElement?.dataset.view, path = top === self || framed ? top.location.pathname : location.pathname;
   const short = Math.min(screen.width, screen.height), touch = navigator.maxTouchPoints > 0 && matchMedia("(any-pointer: coarse)").matches;
   const computer = !framed && touch && new URLSearchParams(location.search).get("view") === "computer";
@@ -32,13 +31,8 @@
   if (framed) return;
   if (computer) {
     root.classList.add("computer");
-    // For now: what this phone does, in one line, to find faults from a screenshot. Remove it when the computer view is confirmed.
     addEventListener("load", () => {
-      const line = document.createElement("p"), v = visualViewport, r = Math.round;
-      line.id = "viewcheck"; document.querySelector("header").append(line);
-      const tell = () => { line.textContent = `Check ${VERSION}: screen ${screen.width}×${screen.height}, page ${root.clientWidth}×${root.clientHeight}, window ${innerWidth}, visible ${r(v.width)}×${r(v.height)}, zoom ${v.scale.toFixed(2)}, dots ${devicePixelRatio}`; };
-      tell(); setInterval(tell, 1000);
-      setTimeout(() => root.classList.toggle("near", v.width < root.clientWidth * .9), 300);      // opened enlarged: the button goes to the left, where it can be seen
+      setTimeout(() => root.classList.toggle("near", visualViewport.width < root.clientWidth * .9), 300);      // opened enlarged: the button goes to the left, where it can be seen
     });
     return;
   }
