@@ -16,7 +16,7 @@ export const FOLDS = {
 const WOMAN = {
   arm_fold: { ref: 31, mid: 1.8, most: 4, core: 25.5 }, abdomen_fold: { ref: 92, mid: 2.1, most: 5.8, core: 95 }, thigh_fold: { ref: 62, mid: 2.6, most: 6, core: 53 },
 };
-const TYPICAL = { male: { trunk: 293, shoulders: 127, chest: 108, thigh: 62, share: .625 }, female: { trunk: 308, shoulders: 113, chest: 102, thigh: 64, share: .6 } };
+const TYPICAL = { male: { trunk: 293, shoulders: 127, chest: 108, thigh: 62, arm: 36.6, share: .625 }, female: { trunk: 308, shoulders: 113, chest: 102, thigh: 64, arm: 31, share: .6 } };
 
 /* size gives the cm of a site or fold. Returns the amounts of each form, and how much of a longer tape is fat or muscle. */
 export function bodyForm(size, second = false, sex = "male") {
@@ -38,8 +38,9 @@ export function bodyForm(size, second = false, sex = "male") {
   amounts.breast = .45 * soft.belly ** 1.4 * clamp(1 + 3 * top, .4, 1.6);
   amounts.flank = squeeze(.9 * soft.belly + 3 * wide * Math.min(1, 2 * soft.belly), 1.4);   // the handles
   amounts.roll = squeeze(.6 * soft.belly ** 1.4 + 1.5 * wide * Math.min(1, 2 * soft.belly), 1.3);   // folds and hang
-  const hung = clamp((wide - .08) / .2, 0, 1) * clamp(2 * soft.belly - .6, 0, 1);       // a large belly is round more than folded: see drape and round
-  if (!woman) amounts.roll *= 1 - .45 * hung;
+  const thick = woman ? 0 : clamp((soft.belly - .55) / .4, 0, 1);
+  const hung = Math.max(clamp((wide - .08) / .2, 0, 1) * clamp(2 * soft.belly - .6, 0, 1), thick);       // a large or very soft belly is round more than folded: see drape and round
+  if (!woman) amounts.roll *= 1 - .65 * hung;
   if (woman) { amounts.roll *= 1 - .65 * hung; amounts.flank *= 1.9 - .8 * hung; amounts.muscle_arm *= .6; amounts.breast *= .6; }
   amounts.fill = clamp(soft.belly * 2.2, 0, 1.6);
   amounts.fat_face = squeeze(.35 * soft.belly + 3 * wide, 1) * (woman ? 1.4 : 1); amounts.thin_face = .8 * amounts.thin_belly;
@@ -47,8 +48,9 @@ export function bodyForm(size, second = false, sex = "male") {
   const chest = clamp(.8 * soft.belly, 0, 1), firm = part => (1 - clamp(soft[part], 0, 1)) * clamp(.35 + .6 * strong[part], 0, 1);
   mix.chest = { fat: chest, muscle: (1 - chest) * clamp(.4 + .6 * strong.belly, 0, 1) };
   const plump = clamp(((soft.belly + soft.arm) / 2 - .45) / .5, 0, 1);        // thick folds: a longer neck tape is fat under the chin, not muscle behind
-  mix.neck = { fat: plump * plump * (3 - 2 * plump) };
-  amounts.chin = mix.neck.fat * clamp(.5 + 2 * wide, .5, 1.3);
+  const throat = plump * plump * (3 - 2 * plump);
+  mix.neck = { fat: throat * (woman ? 1 : .65), soft: throat };      // a man's neck also gets wider, or it is a column between two shadows
+  amounts.chin = throat * clamp(.5 + 2 * wide, .5, 1.3);
   mix.shoulders = { muscle: firm("arm") };
   for (const s of ["left", "right"]) { mix["arm_" + s] = { muscle: firm("arm") }; mix["thigh_" + s] = { muscle: .5 * firm("thigh") }; mix["calf_" + s] = { muscle: firm("thigh") }; }
   if (woman) for (const n of ["arm_left", "arm_right", "shoulders", "chest", "calf_left", "calf_right"]) mix[n].muscle *= .5;
@@ -61,5 +63,7 @@ export function bodyForm(size, second = false, sex = "male") {
   const stance = second ? { ...large, grown: woman ? 0 : wide, belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
   if (second) relief.push(1);                       // shade that shows the two halves of the seat
   const brawn = clamp((strong.arm - .76) / .34, 0, 1);               // a very muscular arm: see makeLimbs
-  return { hung, brawn: brawn * brawn * (3 - 2 * brawn), amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
+  // The forearm is not measured: it grows by about half as much as an upper arm larger than usual, by fat or by muscle.
+  const fore = ["left", "right"].map(s => squeeze(.5 * Math.max(0, Math.log(size("arm_" + s) / usual.arm)), .14));
+  return { hung, fore, brawn: brawn * brawn * (3 - 2 * brawn), amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
 }

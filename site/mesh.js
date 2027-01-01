@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, round, fillThroat, makeRoom, makeLimbs, smoothSides } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, round, fillThroat, fillNeck, makeRoom, makeLimbs, smoothSides } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -91,7 +91,7 @@ export async function loadBody(sex = "male") {
     const [x, y, z] = guide.subarray(i * 3, i * 3 + 3), ax = Math.abs(x);
     if (arm[i] > 40 || y < 138 || y > 170) continue;
     const far = Math.hypot(x, z - 2.5) || 1, turn = Math.atan2(ax, z - 2.5) * 180 / Math.PI;
-    const out = 1.15 * bell(y, 151, 7, 3.4) * bell(turn, 0, 1, 62) + .85 * bell(y, 152.5, 5, 6) * bell(turn, 90, 38, 38) + .45 * bell(y, 153, 5, 5) * bell(turn, 180, 48, 1);
+    const out = 1.15 * bell(y, 151, 7, 3.4) * bell(turn, 0, 1, 62) + (woman ? .85 * bell(y, 152.5, 5, 6) * bell(turn, 90, 38, 38) : 1.5 * bell(y, 150.5, 6, 7) * bell(turn, 80, 48, 45)) + .45 * bell(y, 153, 5, 5) * bell(turn, 180, 48, 1);
     const near = 1 - Math.max(0, Math.min(1, (far - 8.5) / 3.5)), push = (m, ...by) => { m.at.push(i); m.by.push(...by.map(v => v / head.unit)); };
     if (out * near > .01) push(softNeck, x / far * out * near, 0, (z - 2.5) / far * out * near);
     const sag = bell(y, 154.2, 3.2, 2) * bell(z, 9.5, 4, 3.2) * bell(ax, 0, 1, 6), cheek = bell(y, 157.5, 3.5, 4) * bell(turn, 52, 18, 26);   // the soft part between chin and throat, and the lower cheeks
@@ -133,7 +133,27 @@ export async function loadBody(sex = "male") {
   for (const [name, side] of [["thigh_left", 1], ["thigh_right", -1]]) for (const [pose, height, tilt] of [["upright", woman ? 74.6 : 76.4, 0], ["apart", woman ? 76 : 73, .17]]) {
     head.rings[name + "_" + pose] = cutAt(i => rest[i * 3 + 1] - height - tilt * (rest[i * 3] * side - 13), i => arm[i] < 50 && rest[i * 3] * side > 0);
   }
-  const ring = (p, name, pose) => tapeLoop((head.rings[name + "_" + pose] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
+  /* A tape goes straight around the trunk. The skin it touches at rest sinks in front as a belly or a chest grows, so on these
+     sites the body is cut level again: at the height of the back, and for the chest halfway down to the nipples. */
+  const straight = Object.fromEntries((woman ? [] : ["chest", "waist", "abdomen"]).map(name => {
+    const own = head.rings[name], most = Math.max(...own.map(([a, b]) => Math.max(arm[a], arm[b]))), mid = own.reduce((t, [a]) => t + rest[a * 3 + 2], 0) / own.length, y = own.reduce((t, [a]) => t + rest[a * 3 + 1], 0) / own.length;
+    const pairs = new Set(), f = view(Uint16Array, head.faces);
+    for (let i = 0; i < f.length; i++) { const c = f[i], d = f[i % 4 === 3 ? i - 3 : i + 1], a = Math.min(c, d), b = Math.max(c, d); if (a !== b && arm[a] <= most && arm[b] <= most && Math.abs(rest[a * 3 + 1] - y) < 13) pairs.add(a * 65536 + b); }
+    let tip = -1, best = 1e9;
+    if (name === "chest") for (let i = 0; i < head.eyes; i++) if (rest[i * 3 + 2] > mid && arm[i] < 40) { const d = Math.hypot(rest[i * 3] - head.nipple[0], rest[i * 3 + 1] - head.nipple[1]); if (d < best) { best = d; tip = i; } }
+    return [name, { back: own.filter(([a]) => rest[a * 3 + 2] < mid - 3), pairs: Int32Array.from([...pairs].flatMap(k => [Math.floor(k / 65536), k % 65536])), tip }];
+  }));
+  const cutStraight = (p, { back, pairs, tip }) => {
+    let y = back.reduce((t, [a, b, k]) => t + p[a * 3 + 1] * (1 - k) + p[b * 3 + 1] * k, 0) / back.length;
+    if (tip >= 0) y = (y + p[tip * 3 + 1]) / 2;
+    const out = [];
+    for (let i = 0; i < pairs.length; i += 2) {
+      const a = pairs[i] * 3, b = pairs[i + 1] * 3, u = p[a + 1] - y, v = p[b + 1] - y;
+      if (u * v < 0) { const t = u / (u - v); out.push([p[a] + (p[b] - p[a]) * t, y, p[a + 2] + (p[b + 2] - p[a + 2]) * t]); }
+    }
+    return out;
+  };
+  const ring = (p, name, pose) => tapeLoop(straight[name] ? cutStraight(p, straight[name]) : (head.rings[name + "_" + pose] || head.rings[name]).map(([a, b, t]) => [0, 1, 2].map(c => p[a * 3 + c] * (1 - t) + p[b * 3 + c] * t)));
   const around = (p, name, pose) => length(ring(p, name, pose));
 
   /* Where a fold is pinched, as a place in a triangle of the model, on the left (1) or right (-1) of the body: 2 cm beside the
@@ -164,7 +184,7 @@ export async function loadBody(sex = "male") {
   };
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0, hung = 0 } = {}) {
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0, hung = 0, fore = [0, 0] } = {}) {
     const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
     if (how) stance(p, how); else if (large) taperLegs(p, rest, arm, large);
@@ -235,7 +255,8 @@ export async function loadBody(sex = "male") {
     else if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide, 0, hung); level(); }
     if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) (woman ? drape : round)(p, arm, guide, hung); level(); }
     if (mix.neck?.fat && goal.neck) {
-      fillThroat(p, arm, guide, mix.neck.fat);
+      fillThroat(p, arm, guide, mix.neck.soft);
+      if (!woman) fillNeck(p, arm, guide, mix.neck.soft);
       const now = around(p, "neck"), side = goal.neck < now ? -1 : 1;
       put("neck", side); const gain = Math.abs(around(p, "neck") - now); put("neck", side, -1);
       if (gain) put("neck", side * Math.min(4, Math.abs(goal.neck - now) / gain));
@@ -243,6 +264,7 @@ export async function loadBody(sex = "male") {
     if (woman) spanTop(p, guide, arm);
     const high = names.filter(n => /^(shoulders|chest|arm)/.test(n)), before = high.map(n => around(p, n));
     if (brawn) { bend().shape(p, brawn); smoothSides(p, guide, arm, brawn, woman ? 119 : 112); if (belt) level(); }
+    if (fore.some(Boolean)) bend().forearm(p, fore);
     p.open = clear(p, 1 - brawn); p.bent = [0, 0];
     if (brawn && Math.max(...p.open)) { p.bent = p.open.map(a => .6 * brawn * a); limbs.hang(p, p.bent); const more = clear(p, 1 - brawn); p.open = p.open.map((a, i) => a + more[i]); }                              // how far each arm opened, left and right, in radians
     if (brawn || Math.max(...p.open)) for (let round = 0; round < 3; round++) high.forEach((n, k) => {          // the opened arms change these tapes a little: put that back
@@ -274,7 +296,7 @@ export async function loadBody(sex = "male") {
     for (let i = 0; i < n.length; i += 3) { const l = Math.hypot(n[i], n[i + 1], n[i + 2]) || 1; n[i] /= l; n[i + 1] /= l; n[i + 2] /= l; }
     return n;
   }
-  return { woman, rest: fine.plain(guide, 3), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, gaze, nipple: head.nipple, joint, ring, around, mark, fit, pose, normals };
+  return { woman, rest: fine.plain(guide, 3), forearm: p => bend().girth(p), own: guide === rest ? null : fine.plain(rest, 3), index, kind: fine.plain(kind, 2), skin: fine.skin, eye, gaze, nipple: head.nipple, joint, ring, around, mark, fit, pose, normals };
 }
 
 const VERTEX = `
