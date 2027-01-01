@@ -192,6 +192,31 @@ export function fillThroat(p, arm, model, much) {
   tighten(p, arm, model, 141, 158, 9, (ax, y, z) => .55 * much * step(ax, 8, 2) * step(y, 141, 147) * step(y, 156.5, 153) * step(z, 4, 7));
 }
 
+/* Growing hips and thighs pull the two halves of the belly apart: no groove in the middle under the navel, the skin is stretched
+   across it. At each height the points near the middle go out to a line pulled from side to side. */
+export function spanMiddle(p, arm, model, much) {
+  const LOW = 84, ROWS = 25, N = 19, STEP = .5, own = [];
+  for (let i = 0; i < arm.length; i++) { const j = i * 3; if (arm[i] < 20 && model[j + 2] > 3 && Math.abs(p[j]) < 11 && p[j + 1] > LOW - 3 && p[j + 1] < LOW + ROWS + 2) own.push(j); }
+  const map = Array.from({ length: ROWS }, (_, row) => {      // how far forward the skin is, every half cm from the middle, and how much is missing
+    const sum = new Float64Array(N), all = new Float64Array(N);
+    for (const j of own) {
+      const v = p[j + 1] - LOW - row, x = Math.abs(p[j]);
+      if (v > 2.5 || v < -2.5) continue;
+      for (let k = Math.max(0, Math.ceil((x - 1.5) / STEP)); k <= Math.min(N - 1, (x + 1.5) / STEP); k++) { const g = Math.exp(-(((x - k * STEP) / .6) ** 2) - v * v); sum[k] += g * p[j + 2]; all[k] += g; }
+    }
+    const z = Array.from(sum, (t, k) => all[k] > 1e-4 ? t / all[k] : -99);
+    let out = z.slice(), high = -99;
+    for (let k = N - 1; k >= 0; k--) { high = Math.max(high, z[k]); out[k] = z[k] > -99 ? high - z[k] : 0; }      // the middle is never behind what is beside it
+    return out;
+  });
+  for (const j of own) {
+    const y = p[j + 1], x = Math.abs(p[j]), share = much * step(x, 9, 6) * step(y, 85, 89) * step(y, 108, 103);
+    if (!share) continue;
+    const u = Math.min(N - 1.001, x / STEP), v = Math.max(0, Math.min(ROWS - 1.001, y - LOW)), k = Math.floor(u), h = Math.floor(v), s = u - k, t = v - h;
+    p[j + 2] += share * ((map[h][k] * (1 - s) + map[h][k + 1] * s) * (1 - t) + (map[h + 1][k] * (1 - s) + map[h + 1][k + 1] * s) * t);
+  }
+}
+
 /* Fat fills the hollows beside the throat of a man: at each height the front of the neck goes towards a line pulled around it. */
 export function fillNeck(p, arm, model, much) {
   tighten(p, arm, model, 133, 150, 9, (ax, y, z) => .8 * much * step(ax, 8, 3) * step(y, 135, 139) * step(y, 149, 145) * step(z, 3, 6));      // the dent where the throat meets the chest

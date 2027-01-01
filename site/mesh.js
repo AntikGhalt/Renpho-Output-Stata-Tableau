@@ -1,5 +1,5 @@
 /* The 3D body: a MakeHuman model (CC0) whose circumferences follow the tape. */
-import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, round, fillThroat, fillNeck, makeRoom, makeLimbs, smoothSides } from "./stance.js";
+import { makeStance, closeLegs, taperLegs, spanTop, flatten, drape, round, fillThroat, fillNeck, spanMiddle, makeRoom, makeLimbs, smoothSides } from "./stance.js";
 export const HEIGHT = 178;                          // of the model. A person of another height is measured on this scale
 
 /* Shortest loop around the points seen from above, as a tape would go. */
@@ -184,7 +184,7 @@ export async function loadBody(sex = "male") {
   };
 
   /* Reshape the model until each site has the wanted circumference in cm. */
-  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0, hung = 0, fore = [0, 0] } = {}) {
+  function fit(goal, { amounts = {}, mix = {}, layer = null, stance: how = null, pose, large = null, brawn = 0, hung = 0, mend = 0, fore = [0, 0] } = {}) {
     const around = (p, name) => length(ring(p, name, pose)), names = Object.keys(goal), p = rest.slice(), w = Object.fromEntries(names.map(n => [n, 0]));
     for (const n in amounts) add(p, n, amounts[n]);   // the form first, the tape after it
     if (how) stance(p, how); else if (large) taperLegs(p, rest, arm, large);
@@ -254,6 +254,7 @@ export async function loadBody(sex = "male") {
     else if (woman && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide); level(); }      // no groove in the front of her shorts
     else if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) flatten(p, arm, guide, 0, hung); level(); }
     if (hung && belt) for (let i = 0; i < 3; i++) { if (!i) (woman ? drape : round)(p, arm, guide, hung); level(); }
+    if (mend && belt) for (let i = 0; i < 3; i++) { if (i < 2) spanMiddle(p, arm, guide, mend); level(); }
     if (mix.neck?.fat && goal.neck) {
       fillThroat(p, arm, guide, mix.neck.soft);
       if (!woman) fillNeck(p, arm, guide, mix.neck.soft);

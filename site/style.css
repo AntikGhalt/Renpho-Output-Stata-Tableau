@@ -135,7 +135,7 @@ svg text.strong, svg text.main { paint-order:stroke; stroke:var(--surface); stro
 .chart .handle { cursor:ew-resize; outline:none; touch-action:none; } .chart .handle:focus-visible .grip { stroke:var(--ink); stroke-width:2.5; }
 #linkrow { display:flex; align-items:center; justify-content:center; gap:10px; min-height:36px; margin-top:6px; font-size:.875rem; color:var(--ink2); }
 #bodylink { display:inline-flex; align-items:center; gap:6px; min-width:88px; min-height:30px; padding:2px 10px; }
-.acts { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; } #undo, #redo { width:34px; padding:0; display:grid; place-items:center; } .acts button { min-height:30px; padding:2px 10px; white-space:nowrap; flex:none; }
+.acts { display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; } #undo, #redo, #lines { width:34px; padding:0; display:grid; place-items:center; } .acts button { min-height:30px; padding:2px 10px; white-space:nowrap; flex:none; }
 /* Full screen. */
 .card { position:relative; } .expand { position:absolute; right:8px; bottom:8px; width:28px; min-height:28px; padding:0; display:grid; place-items:center; border:0; background:none; color:var(--ink2); opacity:.7; } .expand:hover, .expand:focus-visible { opacity:1; background:var(--page); }
 #bulkcard, #tapecard { padding-bottom:42px; }
@@ -214,3 +214,6 @@ header:has(#viewswitch) { display:flow-root; }
 .shell, .shell body { margin:0; padding:0; height:100%; overflow:hidden; } .shell main, .shell body > :not(iframe) { display:none; }
 .shell iframe { position:fixed; top:0; left:0; border:0; transform-origin:0 0; }
 .near #viewswitch { float:none; margin:0 0 12px; }
+/* The five buttons stay on one line on a phone. */
+@media (max-width:640px) { .acts { gap:5px; } .acts button { padding-inline:8px; } .acts #undo, .acts #redo, .acts #lines { width:32px; padding:0; } }
+@media (min-width:641px) { #tapecard:not(.full) .acts { flex:none; } }
