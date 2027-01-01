@@ -318,7 +318,7 @@ void main() {
 }`;
 const FRAGMENT = `
 precision highp float;
-uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform vec2 gaze; uniform float look; uniform vec4 view, relief, joint; uniform float roll, seat, woman;   // style
+uniform vec4 flat_; uniform vec3 skin, cloth, eye, nipple; uniform vec2 gaze; uniform float look; uniform vec4 view, relief, joint; uniform float roll, seat, woman, calm;   // style
 varying vec3 N, R, O; varying vec2 K;
 float noise(vec3 q) { return fract(sin(dot(floor(q), vec3(12.99, 78.23, 37.72))) * 43758.5); }
 float grain(vec3 q) {                               // smooth noise, 0 to 1
@@ -366,6 +366,11 @@ void main() {
   if (flat_.a > 1.5 && (K.x > .15 || R.y > joint.y - 15.)) discard;   // the line behind an arm starts under the armpit
   if (flat_.a > 0.) { gl_FragColor = vec4(flat_.rgb, 1.); return; }
   vec3 n = normalize(N);
+  float calm_ = calm * step(K.x, .5) * smoothstep(135., 142., R.y) * smoothstep(156., 151.5, R.y) * smoothstep(-3., 2., R.z) * smoothstep(17., 10., abs(R.x));
+  if (calm_ > 0.) {                               // a soft neck: light falls on it as on one even round form, without the cords and hollows
+    float turn_ = clamp(R.x / 15., -1., 1.), up_ = .1 + .25 * line(R.y - 144., 5.); vec3 even = normalize(vec3(sin(turn_), up_, cos(turn_)));
+    n = normalize(mix(n, vec3(even.x * view.x + even.z * view.y, even.y, even.z * view.x - even.x * view.y), .85 * calm_));
+  }
   float legs = 68.2 - 3. * woman, seam = seat > 0. ? 1.3 : 2., waistband = 97. + 3. * woman, hemTop = 9.;          // where the shorts end
   if (seat > 0.) { float q = abs(O.x) - 9.; legs = 82.2 - 5.4 * woman - max(0., 1.6 - .025 * q * q) * smoothstep(6., -6., O.z); }
   float shorts = smoothstep(legs, legs + .5, O.y) * (1. - smoothstep(waistband, waistband + .5, O.y)) * step(K.x, .5);
@@ -419,6 +424,7 @@ void main() {
     open *= 1. - trunk_ * min(.5, .02 + .3 * roll + .06 * seat) * line(R.y - under_, .9 + 1.2 * seat) * smoothstep(.5, 2.5, a_) * smoothstep(14., 8., a_) * smoothstep(0., -4., R.z);
     open *= 1. - seat * trunk_ * (.16 * line(R.x, 1.) + .3 * line(R.x, 1.6) * smoothstep(91., 86., R.y)) * smoothstep(81., 85., R.y) * smoothstep(96., 92., R.y) * smoothstep(0., -4., R.z);   // between its two halves
   }
+  open = mix(open, max(open, .8), calm_);
   open = mix(open, max(open, .55), smoothstep(150., 155., R.y));
   float x = abs(R.x);
   vec2 e = vec2(x - eye.x, R.y - eye.y);
@@ -485,7 +491,7 @@ export function makeRenderer(canvas, body) {
     gl.attachShader(program, sh);
   }
   gl.linkProgram(program); gl.useProgram(program);
-  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), gaze: at("gaze"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), woman: at("woman"), joint: at("joint") };
+  const at = n => gl.getUniformLocation(program, n), U = { view: at("view"), grow: at("grow"), flat: at("flat_"), skin: at("skin"), cloth: at("cloth"), eye: at("eye"), gaze: at("gaze"), nipple: at("nipple"), look: at("look"), relief: at("relief"), roll: at("roll"), seat: at("seat"), woman: at("woman"), calm: at("calm"), joint: at("joint") };
   const buffer = (data, use = gl.STATIC_DRAW, kind = gl.ARRAY_BUFFER) => { const b = gl.createBuffer(); gl.bindBuffer(kind, b); gl.bufferData(kind, data, use); return b; };
   const rest = buffer(body.rest), own = body.own ? buffer(body.own) : rest, kind = buffer(body.kind);
   const triangles = buffer(body.index, gl.STATIC_DRAW, gl.ELEMENT_ARRAY_BUFFER);
@@ -505,7 +511,7 @@ export function makeRenderer(canvas, body) {
       gl.clearColor(0, 0, 0, 0); gl.clearStencil(0); gl.stencilMask(255);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
       const [skin, cloth] = [["--skin", "--cloth"], ["--tone", "--cloth"], ["--flat", "--flat2"]][style].map(rgb);
-      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform2fv(U.gaze, body.gaze); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0); gl.uniform1f(U.woman, body.woman ? 1 : 0);
+      gl.uniform3fv(U.skin, skin); gl.uniform3fv(U.cloth, cloth); gl.uniform3fv(U.eye, body.eye); gl.uniform2fv(U.gaze, body.gaze); gl.uniform3fv(U.nipple, body.nipple); gl.uniform4fv(U.relief, relief.slice(0, 4)); gl.uniform1f(U.roll, relief[4] || 0); gl.uniform1f(U.seat, relief[5] || 0); gl.uniform1f(U.woman, body.woman ? 1 : 0); gl.uniform1f(U.calm, relief[6] || 0);
       for (const { turn, x, bare } of views) {
         const shift = 2 * x / W - 1;
         gl.enable(gl.DEPTH_TEST); gl.disable(gl.STENCIL_TEST);
