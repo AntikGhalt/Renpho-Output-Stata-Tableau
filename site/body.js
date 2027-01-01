@@ -35,6 +35,24 @@ const FRAME = { male: { height: 178, chest: 108.5 }, female: { height: 172, ches
 /* The classical rules have no skinfolds. Men: the means, in cm, of professional soccer players (Petri 2024, PMC10975034).
    Women: halfway between the players and the general population of that study, because the players' folds drew too much muscle. */
 const LEAN = { male: { arm_fold: .65, abdomen_fold: .87, thigh_fold: .86 }, female: { arm_fold: 1.6, abdomen_fold: 1.7, thigh_fold: 2.3 } };
+/* How much the volume of the drawn body follows each girth: +1% in the chest gives +.41%. Measured on the 3D body at the sizes of
+   Dec 2026. The body keeps its height, head, hands and feet, so its volume grows less than weight does; `all` corrects that, so that
+   the same change in weight at every site gives that weight back. */
+const BULK = {
+  male: { neck: .017, shoulders: .17, chest: .409, waist: .229, abdomen: .139, high: .024, hips: .161, arm: .052, thigh: .305, calf: .119, all: 1.18 },
+  female: { neck: .021, shoulders: .163, chest: .338, waist: .212, abdomen: .207, high: .134, hips: .167, arm: .081, thigh: .367, calf: .124, all: 1.05 },
+};
+/* Body fat as a share of weight from the three folds in cm (Evans 2005, made on athletes). Above 35% it slows down, towards 60%:
+   the study has no such bodies. */
+function fatShare(folds, sex) {
+  const f = .08997 + .024658 * folds - (sex === "female" ? 0 : .06343);
+  return f < .35 ? f : .35 + .25 * (1 - Math.exp(-(f - .35) / .25));
+}
+const DENSITY = { muscle: 1.06, fat: .9 };           // kg per litre
+/* Fat gained, in kg, when the folds change and the tape does not: litre for litre it takes the place of muscle, which is heavier. */
+function swapped(kilos, before, after) {
+  return kilos * (after - before) / (1 + after * (DENSITY.muscle / DENSITY.fat - 1));
+}
 const MODELS = [["Stylized", 2], ["Mannequin", 1], ["Realistic", 3]];   // 0 is an older mannequin without folds, not shown
 const real = id => id === 1 || id === 3;             // shaped by tape and folds; Realistic also has skin and stands naturally
 const POSE = [, "apart", , "upright"];               // how it stands, which sets where the thigh is measured
@@ -98,6 +116,10 @@ export function makeBody(data, weightNear) {
   bases();
   $("bodybase").onchange = () => { base = $("bodybase").value; if (!base) twice = false; draw(); };
   $("bodydouble").onclick = () => { twice = !twice; draw(); };
+
+  /* Estimated change in weight, as a share, when each site is multiplied by grow(site). */
+  const bulk = BULK[sex] ?? BULK.male;
+  const gain = grow => bulk.all * SHAPED.reduce((sum, k) => sum + bulk[k.split("_")[0]] / (/_(left|right)$/.test(k) ? 4 : 2) * (grow(k) ** 2 - 1), 0);
 
   const compared = () => base && (base !== date || edits && Object.keys(edits).length);
   const old = (name, d) => name === "shoulders" && maps.shoulders_old?.has(d);        // turned from the old method
@@ -446,18 +468,33 @@ export function makeBody(data, weightNear) {
     $("allrange").value = weight; $("musclerange").value = muscle; $("fatrange").value = fat; $("foldrange").value = fold;
     $("foldrow").hidden = !real(model) || !folds;     // only the realistic bodies use the thicknesses
     const thicker = Math.round((reach(fold) - 1) * 100);
-    $("foldtext").textContent = thicker ? `${signed(thicker, 0)}%` : "as measured";
     $("editpanel").hidden = !edits;
     $("linkrow").hidden = !edits;
     const group = LINKS.find(l => l.includes(site));
     $("linktext").textContent = !linked ? "Each measurement moves alone" : group ? `${group.map((k, i) => i ? siteName(k).toLowerCase() : siteName(k)).join(", ").replace(/, ([^,]*)$/, " and $1")} move together` : site ? `${siteName(site)} moves alone` : "Linked parts move together";
     $("bodylink").replaceChildren(s("svg", { viewBox: "0 0 16 16", width: 15, height: 15, "aria-hidden": true }, s("path", { d: linked ? "M6.5 9.5l3-3M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5" : "M7.5 4.5l1.6-1.6a2.8 2.8 0 0 1 4 4L11.5 8.5M8.5 11.5l-1.6 1.6a2.8 2.8 0 0 1-4-4L4.5 7.5M3 3l1.5 1.5M13 13l-1.5-1.5", fill: "none", stroke: "currentColor", "stroke-width": 1.5, "stroke-linecap": "round" })), linked ? "Unlink" : "Link");
-    const kilos = weightNear(date);
-    $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${signed(kilos * weight / 100, 1)}\u00a0kg)` : ""}` : "as measured";
-    const arm = near("arm_left", date), more = arm * ((1 + muscle / 100) ** BUILD.arm - 1);
-    $("muscletext").textContent = muscle ? `${signed(muscle, 0)}% (arms ${signed(more, 1)}\u00a0cm)` : "as measured";
-    const girth = near("waist", date) * ((1 + fat / 100) ** FATTEN.waist - 1);
-    $("fattext").textContent = fat ? `${signed(fat, 0)}% (waist ${signed(girth, 1)}\u00a0cm)` : "as measured";
+    // In kg: each slider adds to the ones above it, so the parts and the changes made by hand sum to the total.
+    const kilos = weightNear(date), kg = v => `${signed(v, 1)}\u00a0kg`, part = k => k.split("_")[0];
+    const byAll = k => (1 + weight / 100) ** power(k), byMuscle = k => byAll(k) * (1 + muscle / 100) ** BUILD[part(k)], byFat = k => byMuscle(k) * (1 + fat / 100) ** FATTEN[part(k)];
+    const all = gain(byAll), built = gain(byMuscle), fed = gain(byFat), now = gain(k => (edits?.[k] ?? near(k, date)) / near(k, date));
+    // Muscle is heavier than the body on average, and fat lighter. What is changed by hand has the density of the body.
+    const sum = grow => FOLDED.reduce((s, k) => s + grow(k), 0), before = folds ? fatShare(sum(k => near(k, date)), sex) : .2;
+    const density = 1 / (before / DENSITY.fat + (1 - before) / 1.1);
+    const muscleKg = kilos * (built - all) * DENSITY.muscle / density, fatKg = kilos * (fed - built) * DENSITY.fat / density;
+    let total = kilos * (1 + weight / 100 + now - fed) + muscleKg + fatKg, fatter = 0;
+    const lighter = 1 - DENSITY.muscle / DENSITY.fat;  // kg of weight for a kg of fat that replaces muscle
+    if (folds) {
+      const own = sum(k => edits?.[k] ?? near(k, date)), rest = own / reach(fold), first = sum(k => near(k, date) * (1 + weight / 100) ** power(k) * (1 + fat / 100) ** FATFOLD[k]);
+      total += lighter * swapped(total, fatShare(first, sex), fatShare(rest, sex));      // folds changed by hand
+      fatter = swapped(total, fatShare(rest, sex), fatShare(own, sex));
+      total += lighter * fatter;
+    }
+    $("alltext").textContent = weight ? `${signed(weight, 1)}% weight${kilos ? ` (${kg(kilos * weight / 100)})` : ""}` : "as measured";
+    $("muscletext").textContent = muscle ? `${signed(muscle, 0)}%${kilos ? ` (≈ ${kg(muscleKg)})` : ""}` : "as measured";
+    $("fattext").textContent = fat ? `${signed(fat, 0)}%${kilos ? ` (≈ ${kg(fatKg)})` : ""}` : "as measured";
+    $("foldtext").replaceChildren(...(!thicker ? ["as measured"] : !kilos ? [`${signed(thicker, 0)}%`] : [`${signed(thicker, 0)}% (≈ ${kg(lighter * fatter)})`, el("br"), `fat ${signed(fatter, 1)}, muscle ${kg(fatter * (lighter - 1))}`]));
+    $("totalrow").hidden = !kilos;
+    $("totaltext").textContent = kilos ? Math.abs(total - kilos) < .05 ? `${kilos.toFixed(1)}\u00a0kg` : `≈ ${total.toFixed(1)}\u00a0kg (${kg(total - kilos)})` : "";
     if (!real(model) && site && isFold(site)) site = "waist";
     const both = compared();
     const key = (style, text) => el("span", { class: "item" }, el("span", { class: "key", style: "width:12px;height:12px;" + style }), text);
