@@ -23,8 +23,8 @@ const power = name => POWER[name.split("_")[0]] ?? .5;
 // The muscle slider: arms and thighs grow most, the belly almost not at all. These powers are a drawing choice.
 const MUSCLE = { neck: .3, shoulders: .38, chest: .33, arm: .6, thigh: .42, calf: .33, hips: .18, high: .04, waist: .03, abdomen: .02 };
 // The fat slider: the belly and the folds grow most, then the hips; neck, shoulders and calves little. Also a drawing choice.
-const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .42, thigh: .42, calf: .2, hips: .6, waist: .75, abdomen: .76, high: .71 };
-const FATFOLD = 1.5;
+const FAT = { neck: .25, shoulders: .16, chest: .36, arm: .5, thigh: .5, calf: .28, hips: .6, waist: .75, abdomen: .76, high: .71 };
+const FATFOLD = { arm_fold: 2.1, abdomen_fold: 1.7, thigh_fold: 2.1 };
 const reach = p => (p < 0 ? 9 : 7) ** (p / 100);    // the thickness slider goes from a ninth to seven times
 /* Classical proportions as a share of the chest, from McCallum (1965). By choice waist, hips, thighs and calves are wider than his
    .70, .85, .53 and .34, and shoulders are 1.59 times the waist, not the golden 1.618. Abdomen and high hip are between waist and hips. */
@@ -44,7 +44,7 @@ const VIEWS = [["Front", 0], ["Side", -Math.PI / 2], ["Back", Math.PI]];
 // The same for women, whose fat goes more to hips, thighs and arms. Also drawing choices.
 const WOMAN = {
   MUSCLE: { ...MUSCLE, shoulders: .28, chest: .2, arm: .5, hips: .24 },
-  FAT: { ...FAT, chest: .42, arm: .5, thigh: .52, hips: .64, waist: .68, abdomen: .72 },
+  FAT: { ...FAT, chest: .42, arm: .58, thigh: .6, hips: .64, waist: .68, abdomen: .72 },
   // Waist .72 of hips (about .70 is the ratio most studied, Singh 1993), hips as wide as the chest, shoulders, arms and thighs chosen by eye.
   CLASSIC: { neck: .345, shoulders: 1.073, waist: .72, abdomen: .83, high_hip: .92, hips: 1, arm: .28, thigh: .569, calf: .359 },
 };
@@ -191,7 +191,7 @@ export function makeBody(data, weightNear) {
   $("fatrange").oninput = () => {                   // folds and tapes together
     const f = Number($("fatrange").value), by = (1 + f / 100) / (1 + fat / 100);
     fat = f;
-    scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** (isFold(k) ? FATFOLD : FATTEN[k.split("_")[0]]));
+    scale([...SHAPED, ...(folds ? FOLDED : [])], k => by ** (isFold(k) ? FATFOLD[k] : FATTEN[k.split("_")[0]]));
   };
   $("foldrange").oninput = () => {
     const f = Number($("foldrange").value), by = reach(f) / reach(fold);

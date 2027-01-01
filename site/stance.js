@@ -192,6 +192,38 @@ export function fillThroat(p, arm, model, much) {
   tighten(p, arm, model, 141, 158, 9, (ax, y, z) => .55 * much * step(ax, 8, 2) * step(y, 141, 147) * step(y, 156.5, 153) * step(z, 4, 7));
 }
 
+/* Fat fills the hollows beside the throat of a man: at each height the front of the neck goes towards a line pulled around it. */
+export function fillNeck(p, arm, model, much) {
+  tighten(p, arm, model, 133, 150, 9, (ax, y, z) => .8 * much * step(ax, 8, 3) * step(y, 135, 139) * step(y, 149, 145) * step(z, 3, 6));      // the dent where the throat meets the chest
+  const LOW = 141, ROWS = 17, STEP = 6, MID = 2.5, WIDE = 15, turn = (x, z) => Math.atan2(Math.abs(x), z - MID) * 180 / Math.PI, own = [];
+  for (let i = 0; i < arm.length; i++) { const j = i * 3; if (arm[i] < 40 && p[j + 1] > LOW - 4 && p[j + 1] < LOW + ROWS + 3 && Math.hypot(p[j], p[j + 2] - MID) < WIDE) own.push([j, turn(p[j], p[j + 2]), Math.hypot(p[j], p[j + 2] - MID)]); }
+  const N = 21, map = Array.from({ length: ROWS }, (_, row) => {      // how far the skin is, every 6 degrees from the front to 120
+    const sum = new Float64Array(N), all = new Float64Array(N).fill(1e-9);
+    for (const [j, a, r] of own) {
+      const v = (p[j + 1] - LOW - row) / 1.2;
+      if (v > 2.5 || v < -2.5) continue;
+      for (let k = Math.max(0, Math.ceil((a - 13) / STEP)); k <= Math.min(N - 1, (a + 13) / STEP); k++) { const u = (a - k * STEP) / 5, g = Math.exp(-u * u - v * v); sum[k] += g * r; all[k] += g; }
+    }
+    const far = Array.from(sum, (t, k) => t / all[k]);
+    return far.map((r, k) => {                      // the line between two points around this one, if it runs outside
+      let best = r;
+      for (let a = k - 8; a < k; a++) for (let b = k + 1; b <= Math.min(N - 1, k + 8); b++) {
+        const A = far[Math.abs(a)], B = far[b], s = (k - a) * STEP * Math.PI / 180, t = (b - k) * STEP * Math.PI / 180;
+        if (s + t < 3) best = Math.max(best, A * B * Math.sin(s + t) / (A * Math.sin(s) + B * Math.sin(t)));
+      }
+      return best - r;
+    });
+  });
+  const even = map.map((_, y) => map[y].map((_, k) => { let t = 0, w = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) { const g = Math.exp(-(a * a + b * b) / 3); t += g * map[Math.max(0, Math.min(ROWS - 1, y + a))][Math.min(N - 1, Math.abs(k + b))]; w += g; } return t / w; }));
+  for (const [j, a, r] of own) {
+    const y = p[j + 1], share = much * step(y, 141, 146) * step(y, 156, 152.5) * step(a, 118, 90) * step(r, WIDE - .5, WIDE - 5);
+    if (!share) continue;
+    const u = Math.min(N - 1.001, a / STEP), v = Math.max(0, Math.min(ROWS - 1.001, y - LOW)), k = Math.floor(u), h = Math.floor(v), s = u - k, t = v - h;
+    const by = 1 + share * ((even[h][k] * (1 - s) + even[h][k + 1] * s) * (1 - t) + (even[h + 1][k] * (1 - s) + even[h + 1][k + 1] * s) * t) / r;
+    p[j] *= by; p[j + 2] = MID + (p[j + 2] - MID) * by;
+  }
+}
+
 function tighten(p, arm, model, LOW, HIGH, WIDE, part) {
   const ROWS = HIGH - LOW + 1, n = arm.length, own = [], map = [];
   for (let i = 0; i < n; i++) { const j = i * 3; if (arm[i] < 20 && model[j + 2] > 3 && p[j + 1] > LOW - 5 && p[j + 1] < HIGH + 5 && Math.abs(p[j]) < WIDE + 4) own.push(i); }
@@ -341,7 +373,17 @@ export function makeLimbs(rest, arm, joint, elbow, faces) {
       if (turn) { p[i * 3] = x + u * b - v * a; p[i * 3 + 1] = y + u * a + v * b; }
     }
   });
-  return { shape, follow, hang };
+  /* The forearm grows or shrinks around its middle, most under the elbow and not at the wrist. by: share of its girth, left and right. */
+  const forearm = (p, by) => own.forEach((list, k) => {
+    if (!by[k]) return;
+    const middle = Array.from({ length: 36 }, (_, n) => line(p, list, n - 8));
+    for (const [i, s] of list) {
+      const much = by[k] * bell(s, 7, 8, 9) * step(s, 24, 18), h = Math.max(0, Math.min(34.999, s + 8)), n = Math.floor(h);
+      if (Math.abs(much) > 1e-4) for (let c = 0; c < 3; c++) p[i * 3 + c] += much * (p[i * 3 + c] - middle[n][c] - (middle[n + 1][c] - middle[n][c]) * (h - n));
+    }
+  });
+  const girth = p => own.map(list => { const q = list.filter(([, s]) => Math.abs(s - 7) < 2), m = line(p, list, 7); return 2 * Math.PI * q.reduce((t, [i]) => t + Math.hypot(p[i * 3] - m[0], (p[i * 3 + 1] - m[1]) * .35, p[i * 3 + 2] - m[2]), 0) / q.length; });      // about, to compare bodies
+  return { shape, follow, hang, forearm, girth };
 }
 
 /* The side of a muscular chest runs down in one line from the armpit to the waist: no point sticks out beside the elbow. */
