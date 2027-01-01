@@ -63,7 +63,8 @@ export function bodyForm(size, second = false, sex = "male") {
   const stance = second ? { ...large, grown: woman ? 0 : wide, belly: clamp(.35 + 1.1 * soft.belly + 2 * wide, 0, 1.3), seat: clamp(1 - 2.2 * Math.max(wide, 0) + 1.5 * Math.min(wide, 0), .3, 1) } : null;
   if (second) relief.push(1);                       // shade that shows the two halves of the seat
   const brawn = clamp((strong.arm - .76) / .34, 0, 1);               // a very muscular arm: see makeLimbs
+  const mend = woman ? 0 : clamp(Math.max(hung * 2, 10 * wide), 0, 1);      // a belly or hips larger than usual: see spanMiddle
   // The forearm is not measured: it grows by about half as much as an upper arm larger than usual, by fat or by muscle.
   const fore = ["left", "right"].map(s => squeeze(.5 * Math.max(0, Math.log(size("arm_" + s) / usual.arm)), .14));
-  return { hung, fore, brawn: brawn * brawn * (3 - 2 * brawn), amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
+  return { hung, mend, fore, brawn: brawn * brawn * (3 - 2 * brawn), amounts, mix, relief, layer: loose, stance, large, pose: second ? "upright" : "apart" };
 }

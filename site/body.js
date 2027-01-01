@@ -71,6 +71,7 @@ export function makeBody(data, weightNear) {
   let date = days.at(-1), base = "", site = "waist", run = 0;
   let body = null, gpu = null, drawn = null, turn = 0, spin = 0, loading = false, tries = 0, model = 2, twice = false;
   let edits = null, relief, space = 0;               // values being tried out, muscle lines, height in full screen
+  let lines = true;                                 // the tape lines on the body, their links to the labels and the skinfold points
   let linked = true, hot = new Set(), heat = 0, cooling = 0;   // sites that change together, and those lit while they change
 
   /* The body for a date, or for the values on screen ("now"), with the difference from the compared date doubled if asked. */
@@ -105,7 +106,7 @@ export function makeBody(data, weightNear) {
   const cm = (name, v, sure) => isFold(name) ? `${!sure && guess(name, date) ? "≈" : ""}${v.toFixed(2).replace(/0$/, "")}` : `${!sure && guess(name, date) ? "≈" : ""}${v.toFixed(guess(name, date) && !sure ? 0 : 1)}`;
 
   $("bodyedit").onclick = () => {
-    edits = edits ? null : {};
+    edits = edits ? null : {}; lines = true;        // the button to show them is only here
     reset(); forget();
     draw();
   };
@@ -233,6 +234,7 @@ export function makeBody(data, weightNear) {
     if (v != null) for (const k of partners(name)) multiply(k, (edits[name] ?? first) / from);
     draw(true);
   }
+  $("lines").onclick = () => { lines = !lines; draw(true); };
   $("editreset").onclick = () => { reset(); keep(); draw(); };
 
   const canvas = el("canvas", { "aria-hidden": true }), labels = el("div", { class: "labels" });
@@ -338,7 +340,7 @@ export function makeBody(data, weightNear) {
     const list = real(model) && folds ? [...SHAPED, ...FOLDED] : SHAPED, place = places(list, back, size);
     const loops = drawn ? Object.fromEntries(SHAPED.map(n => [n, body.ring(drawn, n, POSE[model])])) : {};
     $("figure").style.width = W + "px"; $("figure").style.height = H + "px";
-    if (drawn) gpu.draw(size, views, SHAPED.map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, STYLE[model], relief);
+    if (drawn) gpu.draw(size, views, (lines ? SHAPED : []).map(n => ({ loop: loops[n], on: n === site ? 1 : hot.has(n) ? heat : 0, site: n })), both, STYLE[model], relief);
     const focus = document.activeElement?.closest?.("#figure .site")?.dataset.site;
     const svg = s("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group", "aria-label": "Body figure with tape measurements" });
     const undos = [];
@@ -352,13 +354,13 @@ export function makeBody(data, weightNear) {
       const g = s("g", { class: "site", tabindex: 0, role: "button", "aria-pressed": on, "data-site": name, "aria-label": `${siteName(name)} ${v == null ? "not measured" : text + " cm" + delta}` },
         s("rect", { x: side < 0 ? 0 : W - 80, y: y - 13, width: 80, height: 29 + low, fill: "transparent" }));
       if (!edits?.[name] && v != null && guess(name, date)) g.append(s("title", {}, thick ? "Imputed, not measured" : "Estimated from the old way of measuring"));
-      if (thick && drawn) {                         // where the fold is measured, on the limb next to the label
+      if (thick && drawn && lines) {                         // where the fold is measured, on the limb next to the label
         const { at, face } = body.mark(drawn, name, Math.cos(turn) - .5 * Math.sin(turn) > 0 ? 1 : -1), [px, py] = project(at, size, views[0]);
         const hidden = face[2] * Math.cos(turn) - face[0] * Math.sin(turn) < -.5 * Math.hypot(...face), ink = `color-mix(in srgb, var(--s1) ${Math.round(100 * glow)}%, var(--ink2))`;       // on the other side of the body: an empty point
         g.append(s("path", { d: `M${start},${y + 6}L${px},${py}`, ...line, fill: "none", ...(hidden ? { "stroke-dasharray": "3 3" } : {}) }),
           s("circle", { cx: px, cy: py, r: 3.5, fill: hidden ? "var(--surface)" : ink, stroke: hidden ? ink : "var(--surface)", "stroke-width": 1.5 }));
       }
-      if (loops[name]) {
+      if (loops[name] && lines) {
         const seen = loops[name].map(q => project(q, size, views[side > 0 && views[1] && !name.startsWith("arm") ? 1 : 0])), end = seen.reduce((a, b) => (b[0] - a[0]) * side > 0 ? b : a);
         g.append(s("path", { d: `M${start},${y}L${end[0] + side * 2},${end[1]}`, ...line, fill: "none" }));
       }
@@ -394,6 +396,7 @@ export function makeBody(data, weightNear) {
 
   /* The site whose tape line is closest to a point on the screen. */
   function tapeAt(e, reach) {
+    if (!lines) return null;
     const r = $("figure").getBoundingClientRect(), size = box(), px = e.clientX - r.left, py = e.clientY - r.top;
     let best = null;
     for (const w of size.views) for (const n of SHAPED) {
@@ -437,6 +440,8 @@ export function makeBody(data, weightNear) {
     $("bodydouble").title = base ? "Draw twice the difference from the compared date" : "Choose a date to compare with first";
     $("figure").classList.toggle("editing", !!edits);
     $("editreset").disabled = !edits || !Object.keys(edits).length && !weight && !fat && !muscle && !fold;
+    $("lines").replaceChildren(icon(lines ? "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0z" : "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0zM3 14L13 2"));
+    $("lines").title = lines ? "Hide the lines on the body" : "Show the lines on the body"; $("lines").setAttribute("aria-label", $("lines").title);
     $("undo").disabled = !done.length; $("redo").disabled = !undone.length;
     $("allrange").value = weight; $("musclerange").value = muscle; $("fatrange").value = fat; $("foldrange").value = fold;
     $("foldrow").hidden = !real(model) || !folds;     // only the realistic bodies use the thicknesses
